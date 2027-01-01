@@ -495,21 +495,22 @@ func build_levels():
 	var u = home_unit()
 	for i in 20:
 		var n = page * 20 + i + 1
-		var colour = "8290b0"
+		var art = "locked"
 		if n <= unlocked:
-			colour = "e03131" if n % 10 == 0 else ("40c016" if stars.has(n) else "f08c00")
-		var b = make_button("", start_level.bind(n), Color(colour), Vector2(128, 122) * u)
-		b.disabled = n > unlocked
-		var grey = b.get_theme_stylebox("disabled").duplicate()
-		grey.bg_color = Color("8290b0")
-		grey.border_color = Color("4a5578")
-		b.add_theme_stylebox_override("disabled", grey)
-		b.position = at_level(86 + (i % 4) * 140, 312 + int(i / 4) * 138)
-		b.draw.connect(draw_tile.bind(b, n))
-		# Tiles pop in one after another.
-		b.scale = Vector2.ZERO
-		create_tween().tween_property(b, "scale", Vector2.ONE, 0.3).set_delay(i * 0.02).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		shop_add(b)
+			art = ("red_" if n % 10 == 0 else "green_") + str(stars.get(n, 0))
+		var tile = picture_button(load("res://tile_%s.png" % art), start_level.bind(n))
+		tile.disabled = n > unlocked
+		tile.size = Vector2(128, 122) * u
+		tile.pivot_offset = tile.size / 2
+		tile.position = at_level(86 + (i % 4) * 140, 312 + int(i / 4) * 138)
+		tile.draw.connect(draw_tile.bind(tile, n))
+		# Tiles pop in one after another, then the newest level pulses.
+		tile.scale = Vector2.ZERO
+		var tw = tile.create_tween()
+		tw.tween_property(tile, "scale", Vector2.ONE, 0.3).set_delay(i * 0.02).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if n == unlocked and not stars.has(n):
+			tw.tween_callback(pulse.bind(tile))
+		shop_add(tile)
 	for step in [-1, 1]:
 		var arrow = make_button("", turn_page.bind(step), Color("364fc7"), Vector2(72, 66) * u)
 		arrow.disabled = page + step < 0 or page + step > 4
@@ -517,7 +518,7 @@ func build_levels():
 		arrow.draw.connect(draw_arrow.bind(arrow, step))
 		shop_add(arrow)
 	var close = picture_button(back_art, open_screen.bind("menu"))
-	close.size = Vector2(116, 116) * u
+	close.size = Vector2(160, 113) * u
 	close.pivot_offset = close.size / 2
 	close.position = at_level(24, 1140, 0.9)
 	shop_add(close)
@@ -528,22 +529,20 @@ func text_at(item, text, centre, size, colour = Color.WHITE, edge = Color("26315
 	item.draw_string_outline(font, start, text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, maxi(1, int(size / 5)), edge)
 	item.draw_string(font, start, text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, colour)
 
-func draw_tile(b, n):
+func pulse(tile):
+	var tw = tile.create_tween().set_loops()
+	tw.tween_property(tile, "scale", Vector2.ONE * 1.08, 0.5)
+	tw.tween_property(tile, "scale", Vector2.ONE, 0.5)
+
+# Only the number is written here. Stars and padlock are part of the pictures.
+func draw_tile(tile, n):
 	var u = home_unit()
-	var mid = b.size.x / 2
+	var mid = tile.size.x / 2
 	if n <= unlocked:
-		text_at(b, str(n), Vector2(mid, 42 * u), int(52 * u))
-		for k in 3:
-			var centre = Vector2(mid + (k - 1) * 34 * u, (88 if k == 1 else 92) * u)
-			b.draw_set_transform(centre)
-			b.draw_colored_polygon(star_points((21 if k == 1 else 18) * u), Color("ffd43b") if k < stars.get(n, 0) else Color(0, 0, 0, 0.3))
-			b.draw_set_transform(Vector2.ZERO)
+		var edge = Color("7d0000") if n % 10 == 0 else Color("146b0a")
+		text_at(tile, str(n), Vector2(mid, 38 * u), int(50 * u), Color.WHITE, edge)
 	else:
-		text_at(b, str(n), Vector2(mid, 36 * u), int(40 * u))
-		# Padlock
-		b.draw_arc(Vector2(mid, 68 * u), 11 * u, PI, TAU, 16, Color.WHITE, 5 * u, true)
-		b.draw_rect(Rect2(mid - 16 * u, 68 * u, 32 * u, 25 * u), Color.WHITE)
-		b.draw_circle(Vector2(mid, 79 * u), 4 * u, Color("4a5578"))
+		text_at(tile, str(n), Vector2(mid, 22 * u), int(28 * u))
 
 func draw_arrow(b, step):
 	var c = b.size / 2
