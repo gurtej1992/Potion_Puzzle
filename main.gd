@@ -1,0 +1,1185 @@
+extends Node2D
+
+const CAP = 4
+const LAST = 100
+const CHAPTERS = ["Learn", "Mix", "Deep", "Expert", "Master"]
+const REWARD = 25
+const AD_COINS = 50
+const SHAPES = [["Classic", 0], ["Test tube", 100], ["Flask", 200], ["Potion", 300]]
+const BACKS = {"Night": [0, "3b2a7a", "10132e"], "Ocean": [100, "1c7ed6", "062a4f"], "Sunset": [200, "e8590c", "3b0d4a"], "Forest": [300, "2b8a3e", "0b2416"]}
+const SLOT = 60.0
+const WIDTH = 74.0
+const SAVE = "user://save.cfg"
+const COLORS = [Color("ff5d6c"), Color("4dabf7"), Color("ffd43b"), Color("51cf66"), Color("b197fc"), Color("ff922b"), Color("f783ac"), Color("22d3c5"), Color("a0673c"), Color("ced4da")]
+
+var level = 1
+var unlocked = 1
+var stars = {}
+var page = 0
+var squeeze = 1.0
+var earned = 0
+var levels_button
+var card
+var win_t = 0.0
+var cheer
+var home_bg = preload("res://bg.jpg")
+var logo = preload("res://logo.png")
+var tube_art = preload("res://tubes.png")
+var tagline = preload("res://tagline.png")
+var home = {}
+var title_levels = preload("res://title_levels.png")
+var ribbon = preload("res://ribbon.png")
+var back_art = preload("res://btn_back.png")
+var menu_t = 0.0
+var lake = preload("res://lake.jpg")
+var tools = []
+var pause_button
+var undos_left = 3
+var hints_left = 3
+var hint_to = -1
+var tubes = []
+var start = []
+var history = []
+var selected = -1
+var extra_used = false
+var won = false
+var screen = "menu"
+var coins = 0
+var owned = ["Classic", "Night"]
+var ads = {}
+var shape = "Classic"
+var back = "Night"
+var tab = 0
+var ad_playing = false
+var shop_nodes = []
+var shop_previews = []
+var coin_label
+var shop_button
+var menu_button
+var sound_on = true
+var vibrate_on = true
+var last_gift = ""
+var total_moves = 0
+var moves = 0
+var popup
+var daily_button
+var settings_button
+var help_button
+var busy = false
+var src = -1
+var dst = -1
+var amount = 0
+var fly = 0.0
+var shake = 0.0
+var shake_tube = -1
+var lifts = {}
+var confetti = []
+var clock = 0.0
+var nodes = 0
+var buttons = []
+var title
+var next_button
+var play_button
+var player
+var water
+
+func _ready():
+	get_window().content_scale_size = Vector2i(720, 720)
+	var cfg = ConfigFile.new()
+	if cfg.load(SAVE) == OK:
+		unlocked = mini(cfg.get_value("game", "level", 1), LAST)
+		level = unlocked
+		stars = cfg.get_value("game", "stars", {})
+		coins = cfg.get_value("game", "coins", 0)
+		owned = cfg.get_value("game", "owned", owned)
+		ads = cfg.get_value("game", "ads", {})
+		shape = cfg.get_value("game", "shape", shape)
+		back = cfg.get_value("game", "back", back)
+		sound_on = cfg.get_value("game", "sound", true)
+		vibrate_on = cfg.get_value("game", "vibrate", true)
+		last_gift = cfg.get_value("game", "gift", "")
+		total_moves = cfg.get_value("game", "moves", 0)
+	var font = SystemFont.new()
+	font.font_names = PackedStringArray(["sans-serif"])
+	font.font_weight = 800
+	ThemeDB.fallback_font = font
+	title = Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 44)
+	title.add_theme_color_override("font_outline_color", Color("2b1d5c"))
+	title.add_theme_constant_override("outline_size", 12)
+	add_child(title)
+	for item in [["Undo", undo, "4dabf7"], ["Restart", restart, "ff922b"], ["+ Tube", ask_extra, "b197fc"]]:
+		buttons.append(make_button(item[0], item[1], Color(item[2])))
+	coin_label = Label.new()
+	coin_label.add_theme_font_size_override("font_size", 30)
+	coin_label.add_theme_color_override("font_color", Color("ffe066"))
+	coin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	add_child(coin_label)
+	shop_button = make_button("Shop", open_screen.bind("shop"), Color("f08c00"), Vector2(250, 74))
+	menu_button = make_button("Menu", open_screen.bind("menu"), Color("5f3dc4"), Vector2(130, 64))
+	daily_button = make_button("Daily Gift", claim_gift, Color("e64980"), Vector2(250, 74))
+	settings_button = make_button("Settings", open_settings, Color("5f3dc4"), Vector2(250, 74))
+	help_button = make_button("How to Play", open_help, Color("1c7ed6"), Vector2(250, 74))
+	levels_button = make_button("Level Select", open_levels, Color("0c8599"), Vector2(520, 70))
+	next_button = make_button("Next level", next_level, Color("37b24d"))
+	play_button = make_button("Play", play, Color("2f9e44"), Vector2(520, 100))
+	player = AudioStreamPlayer.new()
+	add_child(player)
+	water = AudioStreamPlayer.new()
+	add_child(water)
+	cheer = AudioStreamPlayer.new()
+	add_child(cheer)
+	for item in [["undo", undo], ["restart", restart], ["extra", ask_extra], ["hint", hint]]:
+		tools.append(picture_button(load("res://%s.png" % item[0]), item[1]))
+	pause_button = picture_button(load("res://pause.png"), open_screen.bind("menu"))
+	for item in [["coins", show_rewarded_ad.bind(ad_coins)], ["gift", claim_gift], ["play", play], ["btn_levels", open_levels], ["btn_shop", open_screen.bind("shop")], ["btn_settings", open_settings], ["btn_help", open_help]]:
+		home[item[0]] = picture_button(load("res://%s.png" % item[0]), item[1])
+	card = Node2D.new()
+	card.draw.connect(draw_card)
+	add_child(card)
+	get_viewport().size_changed.connect(layout)
+	new_level()
+
+func make_button(text, action, colour, size = Vector2(190, 74)):
+	var b = Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.size = size
+	b.pivot_offset = size / 2
+	b.add_theme_font_size_override("font_size", 28)
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var box = StyleBoxFlat.new()
+		box.bg_color = Color("5c5f77") if state == "disabled" else colour
+		box.set_corner_radius_all(28)
+		box.border_width_bottom = 3 if state == "pressed" else 8
+		box.border_color = box.bg_color.darkened(0.35)
+		box.shadow_color = Color(0, 0, 0, 0.35)
+		box.shadow_size = 8
+		box.shadow_offset = Vector2(0, 6)
+		b.add_theme_stylebox_override(state, box)
+	b.button_down.connect(bounce.bind(b))
+	b.pressed.connect(action)
+	add_child(b)
+	return b
+
+func picture_button(picture, action):
+	var b = TextureButton.new()
+	b.texture_normal = picture
+	b.ignore_texture_size = true
+	b.stretch_mode = TextureButton.STRETCH_SCALE
+	b.button_down.connect(bounce.bind(b))
+	b.pressed.connect(action)
+	add_child(b)
+	return b
+
+# Scale for the home screen, and the spare height on tall phones.
+func home_unit():
+	var s = get_viewport_rect().size
+	return minf(s.x / 720.0, s.y / 1280.0)
+
+func home_rect(picture, x, y, width, shift = 0.0):
+	var s = get_viewport_rect().size
+	var u = home_unit()
+	var extra = s.y - 1280.0 * u
+	var size = Vector2(width, width * picture.get_height() / picture.get_width()) * u
+	return Rect2(Vector2(s.x / 2 + (x - 360) * u, y * u + extra * shift), size)
+
+func home_place(name, x, y, width, shift = 0.0):
+	var b = home[name]
+	var rect = home_rect(b.texture_normal, x, y, width, shift)
+	b.position = rect.position
+	b.size = rect.size
+	b.pivot_offset = rect.size / 2
+
+func bounce(node):
+	node.scale = Vector2(0.85, 0.85)
+	create_tween().tween_property(node, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func layout():
+	var s = get_viewport_rect().size
+	var game = screen == "game"
+	title.position = Vector2(0, maxf(55.0, s.y * 0.08) if screen == "menu" else 18.0)
+	title.add_theme_font_size_override("font_size", 82 if screen == "menu" else 44)
+	title.add_theme_color_override("font_color", Color("ffd43b") if screen == "menu" else Color.WHITE)
+	title.size = Vector2(s.x, 60)
+	if screen == "menu":
+		title.text = "COLOUR SORT"
+	elif screen == "shop":
+		title.text = "Shop"
+	elif screen == "levels":
+		title.text = "Chapter %d: %s" % [page + 1, CHAPTERS[page]]
+	else:
+		title.text = "Level %d complete!  +%d" % [level, earned] if won else ("HARD " if level % 10 == 0 else "") + "Level %d   Moves %d" % [level, moves]
+	coin_label.text = "Coins: %d" % coins
+	coin_label.position = Vector2(s.x - 260, 10 if screen == "menu" else 85)
+	coin_label.size = Vector2(240, 40)
+	for i in buttons.size():
+		buttons[i].position = Vector2(s.x / 2 - 305 + i * 210, s.y - 90)
+		buttons[i].visible = game and not won
+	menu_button.position = Vector2(20, 75)
+	menu_button.visible = game and not won
+	next_button.position = Vector2(s.x / 2 - 95, s.y - 190)
+	next_button.visible = false
+	var top = minf(s.y * 0.55, s.y - 390)
+	levels_button.position = Vector2(s.x / 2 - 260, top + 304)
+	levels_button.visible = screen == "menu"
+	play_button.position = Vector2(s.x / 2 - 260, top)
+	play_button.text = "PLAY  -  Level %d" % unlocked
+	var grid = [daily_button, shop_button, settings_button, help_button]
+	for i in 4:
+		grid[i].position = Vector2(s.x / 2 - 260 + (i % 2) * 270, top + 120 + int(i / 2) * 92)
+		grid[i].visible = screen == "menu"
+	play_button.visible = screen == "menu"
+	daily_button.disabled = last_gift == Time.get_date_string_from_system()
+	daily_button.text = "Come tomorrow" if daily_button.disabled else "Daily Gift +50"
+	for b in buttons + [menu_button, play_button, shop_button, daily_button, settings_button, help_button, levels_button]:
+		b.visible = false
+	var in_game = screen == "game"
+	title.visible = screen == "shop"
+	coin_label.visible = screen == "shop"
+	var u = s.x / 1024.0
+	for i in 4:
+		var tex = tools[i].texture_normal.get_size()
+		tools[i].size = tex * u
+		tools[i].pivot_offset = tools[i].size / 2
+		tools[i].position = Vector2([42, 282, 532, 791][i] * u, s.y - (1536 - 1318) * u)
+		tools[i].visible = in_game and not won
+	tools[2].modulate = Color(0.5, 0.5, 0.5) if extra_used else Color.WHITE
+	pause_button.position = Vector2(42, 24) * u
+	pause_button.size = pause_button.texture_normal.get_size() * u
+	pause_button.pivot_offset = pause_button.size / 2
+	pause_button.visible = in_game and not won
+	home_place("coins", 14, 30, 300)
+	home_place("gift", 456, 20, 250)
+	home_place("play", 130, 735, 460, 0.55)
+	var row = ["btn_levels", "btn_shop", "btn_settings", "btn_help"]
+	for i in 4:
+		home_place(row[i], 12 + i * 176, 960, 168, 0.8)
+	for b in home.values():
+		b.visible = screen == "menu"
+	build_shop()
+	build_levels()
+
+func play():
+	if level != unlocked:
+		start_level(unlocked)
+	open_screen("game")
+	beep(660)
+
+func open_screen(name):
+	if busy or ad_playing:
+		return
+	if name == "menu" and screen != "menu":
+		menu_t = 0.0
+	screen = name
+	selected = -1
+	confetti = []
+	layout()
+
+func save_game():
+	var cfg = ConfigFile.new()
+	for item in [["level", unlocked], ["stars", stars], ["coins", coins], ["owned", owned], ["ads", ads], ["shape", shape], ["back", back], ["sound", sound_on], ["vibrate", vibrate_on], ["gift", last_gift], ["moves", total_moves]]:
+		cfg.set_value("game", item[0], item[1])
+	cfg.save(SAVE)
+
+func claim_gift():
+	var today = Time.get_date_string_from_system()
+	if last_gift == today:
+		open_popup("DAILY GIFT", "Come back tomorrow for 50 more coins.", [])
+		return
+	last_gift = today
+	coins += 50
+	save_game()
+	beep(990)
+	burst(home["gift"].position + home["gift"].size / 2, 90)
+	layout()
+
+func open_popup(heading, body, choices):
+	close_popup()
+	var s = get_viewport_rect().size
+	popup = ColorRect.new()
+	popup.color = Color(0, 0, 0, 0.75)
+	popup.size = s
+	add_child(popup)
+	var panel = Panel.new()
+	var box = StyleBoxFlat.new()
+	box.bg_color = Color("2b2562")
+	box.set_corner_radius_all(36)
+	box.set_border_width_all(5)
+	box.border_color = Color("ffd43b")
+	panel.add_theme_stylebox_override("panel", box)
+	panel.position = s / 2 - Vector2(300, 300)
+	panel.size = Vector2(600, 600)
+	popup.add_child(panel)
+	var label = Label.new()
+	label.text = heading + "\n\n" + body
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", 28)
+	label.position = Vector2(30, 30)
+	label.size = Vector2(540, 250)
+	panel.add_child(label)
+	choices.append(["Close", close_popup])
+	for i in choices.size():
+		var b = make_button(choices[i][0], choices[i][1], Color("2f9e44"), Vector2(400, 74))
+		b.reparent(panel)
+		b.position = Vector2(100, 580 - (choices.size() - i) * 92)
+
+func close_popup():
+	if popup:
+		popup.queue_free()
+		popup = null
+
+func open_settings():
+	var body = "Levels completed: %d of %d\nTotal moves: %d" % [stars.size(), LAST, total_moves]
+	open_popup("SETTINGS", body, [["Sound: " + ("On" if sound_on else "Off"), toggle.bind("sound")], ["Vibration: " + ("On" if vibrate_on else "Off"), toggle.bind("vibrate")]])
+
+func toggle(what):
+	if what == "sound":
+		sound_on = not sound_on
+	else:
+		vibrate_on = not vibrate_on
+	save_game()
+	open_settings()
+
+func open_help():
+	open_popup("HOW TO PLAY", "Tap a tube, then tap another to pour.\nPour only onto the same colour or into an empty tube.\nFill each tube with one colour to win.", [])
+
+func shop_items():
+	if tab == 0:
+		return SHAPES
+	var list = []
+	for name in BACKS:
+		list.append([name, BACKS[name][0]])
+	return list
+
+func shop_add(node):
+	shop_nodes.append(node)
+
+func build_shop():
+	for node in shop_nodes:
+		node.queue_free()
+	shop_nodes = []
+	shop_previews = []
+	if screen != "shop":
+		return
+	var s = get_viewport_rect().size
+	var mid = s.x / 2
+	for i in 2:
+		var t = make_button(["Tubes", "Backgrounds"][i], set_tab.bind(i), Color("37b24d" if tab == i else "5f3dc4"), Vector2(210, 60))
+		t.position = Vector2(mid - 220 + i * 230, 130)
+		shop_add(t)
+	var list = shop_items()
+	for i in list.size():
+		var name = list[i][0]
+		var y = 215.0 + i * 80
+		shop_previews.append([name, Vector2(mid - 290, y)])
+		var label = Label.new()
+		label.text = name
+		label.add_theme_font_size_override("font_size", 28)
+		label.position = Vector2(mid - 245, y + 14)
+		add_child(label)
+		shop_add(label)
+		if name in owned:
+			var used = name == shape or name == back
+			var use = make_button("Selected" if used else "Use", equip.bind(name), Color("37b24d"), Vector2(350, 64))
+			use.disabled = used
+			use.position = Vector2(mid - 40, y)
+			shop_add(use)
+		else:
+			var buy = make_button("%d coins" % list[i][1], buy_item.bind(name, list[i][1]), Color("f08c00"), Vector2(170, 64))
+			buy.disabled = coins < list[i][1]
+			buy.position = Vector2(mid - 40, y)
+			shop_add(buy)
+			var ad = make_button("Ad %d/3" % ads.get(name, 0), show_rewarded_ad.bind(ad_unlock.bind(name)), Color("1c7ed6"), Vector2(170, 64))
+			ad.position = Vector2(mid + 140, y)
+			shop_add(ad)
+	var gift = make_button("Watch ad: +%d coins" % AD_COINS, show_rewarded_ad.bind(ad_coins), Color("1c7ed6"), Vector2(360, 64))
+	gift.position = Vector2(mid - 180, s.y - 180)
+	shop_add(gift)
+	var close = make_button("Back", open_screen.bind("menu"), Color("5f3dc4"))
+	close.position = Vector2(mid - 95, s.y - 95)
+	shop_add(close)
+
+func set_tab(i):
+	tab = i
+	layout()
+
+func equip(name):
+	if tab == 0:
+		shape = name
+	else:
+		back = name
+	save_game()
+	layout()
+
+func buy_item(name, price):
+	if coins < price or name in owned:
+		return
+	coins -= price
+	owned.append(name)
+	beep(880)
+	equip(name)
+
+func ad_unlock(name):
+	ads[name] = ads.get(name, 0) + 1
+	if ads[name] >= 3:
+		owned.append(name)
+		equip(name)
+	else:
+		save_game()
+		layout()
+
+func ad_coins():
+	coins += AD_COINS
+	save_game()
+	layout()
+
+# TEST AD ONLY. Replace with your AdMob rewarded ad and call reward.call() when it is earned.
+func show_rewarded_ad(reward):
+	if ad_playing:
+		return
+	ad_playing = true
+	var cover = ColorRect.new()
+	cover.color = Color(0, 0, 0, 0.92)
+	cover.size = get_viewport_rect().size
+	add_child(cover)
+	var text = Label.new()
+	text.text = "Test ad... 3 seconds"
+	text.add_theme_font_size_override("font_size", 36)
+	text.position = cover.size / 2 - Vector2(180, 25)
+	cover.add_child(text)
+	await get_tree().create_timer(3.0).timeout
+	cover.queue_free()
+	ad_playing = false
+	reward.call()
+
+# Every 10th level is hard (one empty tube). The level after it is a breather.
+func colour_count(n):
+	if n % 10 == 0:
+		return mini(3 + int(n / 20), 6)
+	var count = 3
+	for limit in [6, 13, 20, 30, 50, 70, 90]:
+		if n > limit:
+			count += 1
+	if n > 1 and n % 10 == 1:
+		count -= 1
+	return count
+
+func start_level(n):
+	if busy:
+		return
+	level = n
+	won = false
+	screen = "game"
+	new_level()
+
+func open_levels():
+	page = int((unlocked - 1) / 20)
+	open_screen("levels")
+
+func turn_page(step):
+	page = clampi(page + step, 0, 4)
+	layout()
+
+# A spot on the 720 x 1280 level screen, moved down a little on tall phones.
+func at_level(x, y, shift = 0.35):
+	var s = get_viewport_rect().size
+	var u = home_unit()
+	return Vector2(s.x / 2 + (x - 360) * u, y * u + (s.y - 1280.0 * u) * shift)
+
+func build_levels():
+	if screen != "levels":
+		return
+	var u = home_unit()
+	for i in 20:
+		var n = page * 20 + i + 1
+		var colour = "8290b0"
+		if n <= unlocked:
+			colour = "e03131" if n % 10 == 0 else ("40c016" if stars.has(n) else "f08c00")
+		var b = make_button("", start_level.bind(n), Color(colour), Vector2(128, 122) * u)
+		b.disabled = n > unlocked
+		var grey = b.get_theme_stylebox("disabled").duplicate()
+		grey.bg_color = Color("8290b0")
+		grey.border_color = Color("4a5578")
+		b.add_theme_stylebox_override("disabled", grey)
+		b.position = at_level(86 + (i % 4) * 140, 312 + int(i / 4) * 138)
+		b.draw.connect(draw_tile.bind(b, n))
+		# Tiles pop in one after another.
+		b.scale = Vector2.ZERO
+		create_tween().tween_property(b, "scale", Vector2.ONE, 0.3).set_delay(i * 0.02).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		shop_add(b)
+	for step in [-1, 1]:
+		var arrow = make_button("", turn_page.bind(step), Color("364fc7"), Vector2(72, 66) * u)
+		arrow.disabled = page + step < 0 or page + step > 4
+		arrow.position = at_level(360 + step * 185 - 36, 150)
+		arrow.draw.connect(draw_arrow.bind(arrow, step))
+		shop_add(arrow)
+	var close = picture_button(back_art, open_screen.bind("menu"))
+	close.size = Vector2(116, 116) * u
+	close.pivot_offset = close.size / 2
+	close.position = at_level(24, 1140, 0.9)
+	shop_add(close)
+
+func text_at(item, text, centre, size, colour = Color.WHITE, edge = Color("26315e")):
+	var font = ThemeDB.fallback_font
+	var start = centre + Vector2(-200, size * 0.36)
+	item.draw_string_outline(font, start, text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, maxi(1, int(size / 5)), edge)
+	item.draw_string(font, start, text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, colour)
+
+func draw_tile(b, n):
+	var u = home_unit()
+	var mid = b.size.x / 2
+	if n <= unlocked:
+		text_at(b, str(n), Vector2(mid, 42 * u), int(52 * u))
+		for k in 3:
+			var centre = Vector2(mid + (k - 1) * 34 * u, (88 if k == 1 else 92) * u)
+			b.draw_set_transform(centre)
+			b.draw_colored_polygon(star_points((21 if k == 1 else 18) * u), Color("ffd43b") if k < stars.get(n, 0) else Color(0, 0, 0, 0.3))
+			b.draw_set_transform(Vector2.ZERO)
+	else:
+		text_at(b, str(n), Vector2(mid, 36 * u), int(40 * u))
+		# Padlock
+		b.draw_arc(Vector2(mid, 68 * u), 11 * u, PI, TAU, 16, Color.WHITE, 5 * u, true)
+		b.draw_rect(Rect2(mid - 16 * u, 68 * u, 32 * u, 25 * u), Color.WHITE)
+		b.draw_circle(Vector2(mid, 79 * u), 4 * u, Color("4a5578"))
+
+func draw_arrow(b, step):
+	var c = b.size / 2
+	var u = home_unit()
+	b.draw_colored_polygon(PackedVector2Array([c + Vector2(20 * step, 0) * u, c + Vector2(-14 * step, -22) * u, c + Vector2(-14 * step, 22) * u]), Color("ffd43b"))
+
+func round_box(rect, fill, edge, radius):
+	var box = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(3)
+	box.set_corner_radius_all(int(radius))
+	draw_style_box(box, rect)
+
+func draw_levels_screen():
+	var u = home_unit()
+	var bob = sin(clock * 1.6) * 4.0 * u
+	draw_texture_rect(title_levels, Rect2(at_level(140, 12, 0.1) + Vector2(0, bob), Vector2(440, 124) * u), false)
+	round_box(Rect2(at_level(230, 153), Vector2(260, 60) * u), Color("2b2f8f"), Color("5c6bd6"), 30 * u)
+	text_at(self, "Chapter %d / 5" % (page + 1), at_level(360, 183), int(32 * u))
+	draw_texture_rect(ribbon, Rect2(at_level(195, 221), Vector2(330, 67) * u), false)
+	text_at(self, CHAPTERS[page], at_level(360, 251), int(34 * u), Color("6b3410"), Color("ffe8b0"))
+	round_box(Rect2(at_level(70, 297), Vector2(580, 708) * u), Color(0.25, 0.6, 1.0, 0.45), Color(0.8, 0.9, 1.0, 0.7), 30 * u)
+	round_box(Rect2(at_level(220, 1022), Vector2(280, 62) * u), Color("26318c"), Color("5c6bd6"), 31 * u)
+	for i in 5:
+		var centre = at_level(260 + i * 50, 1053)
+		draw_circle(centre, 15 * u, Color("8c9bea"))
+		draw_circle(centre, 12 * u, Color("ffd43b") if i == page else Color("26318c"))
+	var total = 0
+	for value in stars.values():
+		total += value
+	text_at(self, "Stars %d / %d" % [total, LAST * 3], at_level(360, 1112), int(28 * u))
+
+# Random deals are kept only if the solver can finish them.
+func new_level():
+	var colours = colour_count(level)
+	var empty = 1 if level % 10 == 0 else 2
+	var rng = RandomNumberGenerator.new()
+	rng.seed = level * 7919
+	while true:
+		var bag = []
+		for c in colours:
+			for i in CAP:
+				bag.append(c)
+		for i in range(bag.size() - 1, 0, -1):
+			var j = rng.randi_range(0, i)
+			var t = bag[i]
+			bag[i] = bag[j]
+			bag[j] = t
+		var deal = []
+		for c in colours:
+			deal.append(bag.slice(c * CAP, (c + 1) * CAP))
+		for i in empty:
+			deal.append([])
+		nodes = 0
+		if not solved(deal) and solve(deal, {}):
+			start = deal
+			break
+	restart()
+
+func solve(state, seen):
+	if solved(state):
+		return true
+	nodes += 1
+	if nodes > 20000:
+		return false
+	var parts = []
+	for t in state:
+		parts.append(str(t))
+	parts.sort()
+	var key = "|".join(parts)
+	if seen.has(key):
+		return false
+	seen[key] = true
+	for a in state.size():
+		for b in state.size():
+			if not can_pour(state, a, b):
+				continue
+			if state[b].is_empty() and run_length(state[a]) == state[a].size():
+				continue
+			var copy = state.duplicate(true)
+			pour(copy, a, b)
+			if solve(copy, seen):
+				return true
+	return false
+
+func run_length(t):
+	var n = 0
+	while n < t.size() and t[t.size() - 1 - n] == t.back():
+		n += 1
+	return n
+
+func can_pour(state, a, b):
+	if a == b or state[a].is_empty() or state[b].size() >= CAP:
+		return false
+	return state[b].is_empty() or state[b].back() == state[a].back()
+
+func pour(state, a, b):
+	var n = mini(run_length(state[a]), CAP - state[b].size())
+	for i in n:
+		state[b].append(state[a].pop_back())
+
+func solved(state):
+	for t in state:
+		if not t.is_empty() and (t.size() != CAP or run_length(t) != CAP):
+			return false
+	return true
+
+func restart():
+	if busy or won:
+		return
+	tubes = start.duplicate(true)
+	history = []
+	selected = -1
+	extra_used = false
+	won = false
+	moves = 0
+	undos_left = 3
+	hints_left = 3
+	hint_to = -1
+	lifts = {}
+	confetti = []
+	buttons[2].disabled = false
+	layout()
+
+func undo():
+	if busy or won or history.is_empty():
+		return
+	if undos_left <= 0:
+		show_rewarded_ad(refill.bind("undo"))
+		return
+	undos_left -= 1
+	hint_to = -1
+	var last = history.pop_back()
+	if extra_used and last.size() < tubes.size():
+		last.append([])
+	tubes = last
+	selected = -1
+	beep(330)
+
+# Put your AdMob rewarded ad here. Give the tube only after the ad is watched.
+func refill(what):
+	if what == "undo":
+		undos_left = 3
+	else:
+		hints_left = 3
+
+# Shows the first move that the solver can still finish from.
+func hint():
+	if busy or won:
+		return
+	if hints_left <= 0:
+		show_rewarded_ad(refill.bind("hint"))
+		return
+	for a in tubes.size():
+		for b in tubes.size():
+			if not can_pour(tubes, a, b):
+				continue
+			if tubes[b].is_empty() and run_length(tubes[a]) == tubes[a].size():
+				continue
+			var copy = tubes.duplicate(true)
+			pour(copy, a, b)
+			nodes = 0
+			if solve(copy, {}):
+				selected = a
+				hint_to = b
+				hints_left -= 1
+				beep(660)
+				return
+	open_popup("HINT", "No good move found. Try Undo or Restart.", [])
+
+func ask_extra():
+	if extra_used or won or busy:
+		return
+	extra_used = true
+	tubes.append([])
+	layout()
+
+func next_level():
+	if level == LAST:
+		open_levels()
+	else:
+		start_level(level + 1)
+
+func tube_pos(i):
+	var s = get_viewport_rect().size
+	var per_row = int(ceil(tubes.size() / 2.0))
+	var row = int(i / per_row)
+	var count = per_row if row == 0 else tubes.size() - per_row
+	var gap = min(170.0, s.x / per_row)
+	squeeze = minf(1.0, gap / 116.0)
+	var x = s.x / 2 + (i - row * per_row - (count - 1) / 2.0) * gap
+	return Vector2(x, s.y / 2 - 270 + row * 290)
+
+func _unhandled_input(event):
+	if won and screen == "game" and win_t > 1.9 and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		card_click(event.position)
+		return
+	if busy or won or ad_playing or screen != "game":
+		return
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	for i in tubes.size():
+		var p = tube_pos(i)
+		if Rect2(p.x - 55 * squeeze, p.y - 30, 110 * squeeze, CAP * SLOT + 45).has_point(event.position):
+			tap(i)
+			return
+
+func tap(i):
+	hint_to = -1
+	if selected == -1:
+		if not tubes[i].is_empty():
+			selected = i
+			beep(440)
+	elif i == selected:
+		selected = -1
+	elif can_pour(tubes, selected, i):
+		move(selected, i)
+	else:
+		shake_tube = i
+		if vibrate_on:
+			Input.vibrate_handheld(60)
+		create_tween().tween_property(self, "shake", 0.0, 0.35).from(1.0)
+		beep(150)
+		selected = -1
+
+func move(a, b):
+	busy = true
+	history.append(tubes.duplicate(true))
+	moves += 1
+	total_moves += 1
+	src = a
+	dst = b
+	layout()
+	amount = mini(run_length(tubes[a]), CAP - tubes[b].size())
+	selected = -1
+	var tw = create_tween()
+	tw.tween_property(self, "fly", 1.0, 1.0).from(0.0)
+	var fill = float(tubes[b].size() + amount) / CAP
+	tw.parallel().tween_callback(pour_sound.bind(0.4, fill)).set_delay(0.3)
+	await tw.finished
+	pour(tubes, a, b)
+	busy = false
+	lifts[a] = 0.0
+	if tubes[b].size() == CAP and run_length(tubes[b]) == CAP:
+		burst(tube_pos(b), 25)
+		beep(760)
+	if solved(tubes):
+		won = true
+		var colours = colour_count(level)
+		var score = 3 if moves <= colours * 4 else (2 if moves <= colours * 5 else 1)
+		earned = 0
+		if not stars.has(level):
+			earned = REWARD * (2 if level % 10 == 0 else 1)
+		coins += earned
+		stars[level] = maxi(score, stars.get(level, 0))
+		unlocked = clampi(level + 1, unlocked, LAST)
+		save_game()
+		burst(get_viewport_rect().size / 2, 160)
+		win_t = -0.4
+		layout()
+		if sound_on:
+			cheer.stream = preload("res://yay.wav")
+			cheer.play()
+
+func burst(at, count):
+	for i in count:
+		var v = Vector2.from_angle(randf() * TAU) * randf_range(120, 520) + Vector2(0, -250)
+		confetti.append({"pos": at, "vel": v, "col": COLORS[randi() % COLORS.size()], "life": randf_range(1.0, 2.2)})
+
+func _process(delta):
+	clock += delta
+	for i in tubes.size():
+		lifts[i] = lerpf(lifts.get(i, 0.0), 1.0 if i == selected else 0.0, minf(1.0, delta * 14.0))
+	for bit in confetti:
+		bit["vel"] += Vector2(0, 700) * delta
+		bit["pos"] += bit["vel"] * delta
+		bit["life"] -= delta
+	confetti = confetti.filter(func(bit): return bit["life"] > 0.0)
+	if won and screen == "game":
+		var before = win_t
+		win_t += delta
+		for i in stars_now():
+			var at = 0.45 + i * 0.3
+			if before < at and win_t >= at:
+				beep(700 + i * 180)
+				burst(card_centre() + Vector2((i - 1) * 165, -170), 20)
+	if screen == "menu":
+		animate_home(delta)
+	card.queue_redraw()
+	queue_redraw()
+
+func beep(freq):
+	if not sound_on:
+		return
+	var data = PackedByteArray()
+	data.resize(2000)
+	for i in 1000:
+		var v = sin(TAU * freq * i / 11025.0) * (1.0 - i / 1000.0) * 8000.0
+		data.encode_s16(i * 2, int(v))
+	var wav = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 11025
+	wav.data = data
+	player.stream = wav
+	player.play()
+
+func pour_sound(_seconds, fill):
+	if not sound_on:
+		return
+	water.stream = preload("res://pour.mp3")
+	water.volume_db = 0.0
+	water.pitch_scale = 0.95 + fill * 0.15
+	water.play()
+	var tw = create_tween()
+	tw.tween_interval(0.15)
+	tw.tween_property(water, "volume_db", -35.0, 0.4)
+
+# Half width of the glass at depth y, for each tube shape.
+func half_width(kind, y):
+	var h = CAP * SLOT + 12
+	if kind == "Test tube":
+		return 30.0 if y < h - 30 else 4.0 + sqrt(maxf(0.0, 676.0 - pow(y - h + 30, 2)))
+	if kind == "Flask":
+		var w = lerpf(22.0, 52.0, clampf((y - 60.0) / (h - 72.0), 0.0, 1.0))
+		return w - maxf(0.0, y - h + 12) * 0.7
+	if kind == "Potion":
+		var t = (y - 161.0) / 91.0
+		var w = maxf(24.0, 52.0 * sqrt(maxf(0.0, 1.0 - t * t)))
+		return 24.0 if y < 90 else w
+	return 41.0 if y < h - 41 else 4.0 + sqrt(maxf(0.0, 1369.0 - pow(y - h + 41, 2)))
+
+func strip(kind, top, bottom, a, b, inset = 4.0):
+	var one = PackedVector2Array()
+	var two = PackedVector2Array()
+	var y = top
+	while true:
+		var w = half_width(kind, y) - inset
+		one.append(Vector2(w * b, y))
+		two.append(Vector2(w * a, y))
+		if y >= bottom:
+			break
+		y = minf(y + 6.0, bottom)
+	two.reverse()
+	one.append_array(two)
+	return one
+
+func oval(y, rx, ry):
+	var points = PackedVector2Array()
+	for i in 25:
+		points.append(Vector2(cos(TAU * i / 24.0) * rx, y + sin(TAU * i / 24.0) * ry))
+	return points
+
+# Glass tube with shaded liquid, drawn from its mouth so it can tilt.
+func draw_tube(mouth, angle, colours, level_height, glow, kind = "", zoom = 1.0):
+	if kind == "":
+		kind = shape
+	draw_set_transform(mouth, angle, Vector2(zoom * (squeeze if zoom == 1.0 else 1.0), zoom))
+	var floor_y = CAP * SLOT + 8
+	draw_colored_polygon(strip(kind, 0.0, floor_y + 4, -1.0, 1.0, 0.0), Color(0.8, 0.9, 1.0, 0.1))
+	for k in colours.size():
+		var h = clampf(level_height - k, 0.0, 1.0) * SLOT
+		if h < 1.0:
+			continue
+		var top = floor_y - k * SLOT - h
+		var c = COLORS[colours[k]]
+		draw_colored_polygon(strip(kind, top, top + h, -1.0, 1.0), c)
+		draw_colored_polygon(strip(kind, top, top + h, 0.45, 1.0), Color(0, 0, 0, 0.2))
+		draw_colored_polygon(strip(kind, top, top + h, -0.8, -0.45), Color(1, 1, 1, 0.18))
+		if k >= level_height - 1.0:
+			var w = half_width(kind, top) - 4.0
+			draw_colored_polygon(oval(top, w, 6.0).slice(0, 24), c.lightened(0.35))
+	var edge = Color("ffe066") if glow else Color(0.85, 0.93, 1.0, 0.75)
+	draw_colored_polygon(strip(kind, 14.0, floor_y - 24, -0.82, -0.62, 0.0), Color(1, 1, 1, 0.35))
+	draw_colored_polygon(strip(kind, 30.0, floor_y - 50, 0.72, 0.8, 0.0), Color(1, 1, 1, 0.2))
+	draw_polyline(strip(kind, 0.0, floor_y + 4, -1.0, 1.0, 0.0), edge, 3.0, true)
+	var rim = half_width(kind, 0.0) + 5
+	draw_polyline(oval(0.0, rim, 8.0), edge, 5.0, true)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_background(s, kind):
+	if screen == "menu" or screen == "levels":
+		# Fill the whole screen and crop the edges, so nothing stretches.
+		var scale_up = maxf(s.x / home_bg.get_width(), s.y / home_bg.get_height())
+		var cover = home_bg.get_size() * scale_up
+		draw_texture_rect(home_bg, Rect2((s - cover) / 2, cover), false)
+		if screen == "levels":
+			draw_levels_screen()
+			return
+		draw_magic(s)
+		var u = home_unit()
+		var drop = 1.0 - ease_back(0.05)
+		var logo_box = home_rect(logo, 60, 125, 600, 0.2)
+		logo_box.position.y += (sin(clock * 1.6) * 8.0 - drop * 500.0) * u
+		draw_texture_rect(logo, logo_box, false)
+		var tube_box = home_rect(tube_art, 110, 420, 500, 0.4)
+		var grow = maxf(0.001, ease_back(0.2))
+		draw_texture_rect(tube_art, Rect2(tube_box.get_center() - tube_box.size * grow / 2, tube_box.size * grow), false)
+		# Bubbles rising inside the four tubes.
+		if menu_t > 0.7:
+			for i in 16:
+				var rise = fposmod(clock * (0.35 + (i % 4) * 0.08) + i * 0.27, 1.0)
+				var at = Vector2(115 + (i % 4) * 126 + sin(clock * 3.0 + i) * 16, 245 - rise * 170)
+				draw_circle(tube_box.position + at * (tube_box.size.x / 612.0), (3 + i % 3) * u, Color(1, 1, 1, 0.7 * (1.0 - rise)))
+		var tag_box = home_rect(tagline, 140, 1140, 440, 0.9)
+		tag_box.position.y += (1.0 - ease_back(0.55)) * 300.0 * u
+		draw_texture_rect(tagline, tag_box, false)
+		return
+	if kind == "Night":
+		var k = maxf(s.x / lake.get_width(), s.y / lake.get_height())
+		var full = lake.get_size() * k
+		draw_texture_rect(lake, Rect2((s - full) / 2, full), false)
+		return
+	var a = Color(BACKS[kind][1])
+	var b = Color(BACKS[kind][2])
+	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), s, Vector2(0, s.y)]), PackedColorArray([a, a, b, b]))
+	for layer in 3:
+		for i in 7:
+			var y = fposmod(i * 263.0 + layer * 97.0 - clock * (12 + layer * 14), s.y + 120) - 60
+			var x = fposmod(i * 181.0 + layer * 59.0, s.x) + sin(clock + i) * 12
+			draw_circle(Vector2(x, y), 34 - layer * 10, Color(1, 1, 1, 0.03 + layer * 0.02))
+
+func _draw():
+	var s = get_viewport_rect().size
+	draw_background(s, back)
+	if screen == "levels":
+		return
+	if screen == "shop":
+		for item in shop_previews:
+			if tab == 0:
+				draw_tube(item[1] + Vector2(0, -2), 0.0, [0, 1, 2], 3.0, false, item[0], 0.28)
+			else:
+				draw_rect(Rect2(item[1] + Vector2(-30, 0), Vector2(60, 64)), Color(BACKS[item[0]][1]))
+		return
+	if screen == "menu":
+		return
+	for i in tubes.size():
+		if busy and i == src:
+			continue
+		var mouth = tube_pos(i) + Vector2(sin(shake * 30.0) * 12.0 * shake if i == shake_tube else 0.0, -10 - 28 * lifts.get(i, 0.0))
+		var colours = tubes[i]
+		var height = colours.size()
+		if busy and i == dst:
+			colours = tubes[i].duplicate()
+			for n in amount:
+				colours.append(tubes[src].back())
+			height = tubes[i].size() + amount * clampf((fly - 0.3) / 0.4, 0.0, 1.0)
+		draw_tube(mouth, 0.0, colours, height, i == selected or i == hint_to)
+		if tubes[i].size() == CAP and run_length(tubes[i]) == CAP and not (busy and i == dst):
+			draw_circle(mouth + Vector2(0, -24 + sin(clock * 4.0 + i) * 4), 9, Color("ffe066"))
+	if busy:
+		var target = tube_pos(dst) + Vector2(0, -10)
+		var side = 1.0 if target.x >= s.x / 2 else -1.0
+		var home = tube_pos(src) + Vector2(0, -38)
+		var go = smoothstep(0.0, 0.3, fly) - smoothstep(0.7, 1.0, fly)
+		var rim = Vector2(half_width(shape, 0.0) * side, 0).rotated(deg_to_rad(70) * side)
+		var mouth = home.lerp(target + Vector2(-rim.x, -65), go)
+		var poured = clampf((fly - 0.3) / 0.4, 0.0, 1.0)
+		if poured > 0.0 and poured < 1.0:
+			var colour = COLORS[tubes[src].back()]
+			var lip = mouth + rim
+			var surface = target.y + CAP * SLOT + 8 - (tubes[dst].size() + amount * poured) * SLOT
+			draw_line(lip, Vector2(target.x, surface), colour, 10.0, true)
+			for n in 4:
+				draw_circle(Vector2(target.x + sin(clock * 30 + n * 2) * 22, surface - absf(cos(clock * 22 + n)) * 12), 4, colour)
+		draw_tube(mouth, deg_to_rad(70) * go * side, tubes[src], tubes[src].size() - amount * poured, true)
+
+func card_centre():
+	return get_viewport_rect().size / 2
+
+func stars_now():
+	var colours = colour_count(level)
+	return 3 if moves <= colours * 4 else (2 if moves <= colours * 5 else 1)
+
+# Grows from 0 to 1 with a small overshoot, starting at time "from".
+func pop(from):
+	var t = clampf((win_t - from) / 0.35, 0.0, 1.0) - 1.0
+	return maxf(0.001, 1.0 + t * t * (2.7 * t + 1.7))
+
+func card_click(at):
+	var p = at - card_centre()
+	if p.distance_to(Vector2(285, -285)) < 55:
+		open_screen("menu")
+	elif p.distance_to(Vector2(-180, 160)) < 80:
+		open_levels()
+	elif p.distance_to(Vector2(0, 160)) < 80:
+		start_level(level)
+	elif p.distance_to(Vector2(180, 160)) < 80:
+		next_level()
+
+func star_points(r):
+	var points = PackedVector2Array()
+	for i in 10:
+		points.append(Vector2.from_angle(-PI / 2 + i * PI / 5) * (r if i % 2 == 0 else r * 0.46))
+	return points
+
+func panel_box(rect, fill, edge, radius):
+	var box = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(10)
+	box.set_corner_radius_all(radius)
+	box.shadow_color = Color(0, 0, 0, 0.3)
+	box.shadow_size = 12
+	card.draw_style_box(box, rect)
+
+func words(text, y, size, colour):
+	card.draw_string_outline(ThemeDB.fallback_font, Vector2(-250, y), text, HORIZONTAL_ALIGNMENT_CENTER, 500, size, 8, Color("8a5a00"))
+	card.draw_string(ThemeDB.fallback_font, Vector2(-250, y), text, HORIZONTAL_ALIGNMENT_CENTER, 500, size, colour)
+
+func write(text, centre, size, colour = Color.WHITE):
+	card.draw_string(ThemeDB.fallback_font, centre + Vector2(-200, size * 0.36), text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, colour)
+
+func pill(rect, fill):
+	var box = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.set_corner_radius_all(int(rect.size.y / 2))
+	card.draw_style_box(box, rect)
+
+func draw_hud():
+	var s = get_viewport_rect().size
+	if screen == "menu":
+		var u = home_unit()
+		var bar = home["coins"]
+		write(str(coins), bar.position + Vector2(bar.size.x * 0.49, bar.size.y * 0.5), int(38 * u))
+		var button = home["play"]
+		var centre = button.position + Vector2(button.size.x / 2, button.size.y * 0.95)
+		pill(Rect2(centre - Vector2(115, 25) * u, Vector2(230, 50) * u), Color("5f2da8"))
+		write("Level %d" % unlocked, centre, int(32 * u))
+	elif screen == "game":
+		var u = s.x / 1024.0
+		card.draw_set_transform(Vector2.ZERO, 0.0, Vector2(u, u))
+		pill(Rect2(308, 14, 408, 108), Color("8f1d2c" if level % 10 == 0 else "222a66"))
+		write("Level %d" % level, Vector2(512, 50), 50)
+		for i in 3:
+			card.draw_set_transform(Vector2(436 + i * 76, 110) * u, 0.0, Vector2(u, u))
+			card.draw_colored_polygon(star_points(30), Color("fcc419") if i < stars_now() else Color("555b80"))
+		card.draw_set_transform(Vector2.ZERO, 0.0, Vector2(u, u))
+		pill(Rect2(772, 40, 222, 58), Color("1b2154"))
+		card.draw_circle(Vector2(800, 69), 30, Color("fcc419"))
+		write("$", Vector2(800, 69), 36, Color("a86b00"))
+		write(str(coins), Vector2(906, 69), 36)
+		if not won:
+			card.draw_set_transform(Vector2(0, s.y - 1536 * u), 0.0, Vector2(u, u))
+			for item in [[217, undos_left], [723, 0 if extra_used else 1], [962, hints_left]]:
+				card.draw_circle(Vector2(item[0], 1346), 25, Color("e03131"))
+				write(str(item[1]) if item[1] > 0 else ("-" if item[0] == 723 else "+"), Vector2(item[0], 1346), 30)
+		card.draw_set_transform(Vector2.ZERO)
+
+func draw_card():
+	draw_hud()
+	var c = card_centre()
+	if won and screen == "game" and win_t > 0.0:
+		var s = get_viewport_rect().size
+		card.draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.6 * clampf(win_t * 3.0, 0.0, 1.0)))
+		var zoom = pop(0.0)
+		card.draw_set_transform(c, 0.0, Vector2(zoom, zoom))
+		panel_box(Rect2(-300, -300, 600, 600), Color("4bb3b0"), Color("b8f4ff"), 60)
+		card.draw_circle(Vector2(285, -285), 48, Color.WHITE)
+		card.draw_line(Vector2(265, -305), Vector2(305, -265), Color("e03131"), 16, true)
+		card.draw_line(Vector2(305, -305), Vector2(265, -265), Color("e03131"), 16, true)
+		for i in 3:
+			var at = c + Vector2((i - 1) * 165, -150 if i != 1 else -185) * zoom
+			var r = 90.0 if i == 1 else 72.0
+			card.draw_set_transform(at, 0.0, Vector2(zoom, zoom))
+			card.draw_colored_polygon(star_points(r), Color(0, 0, 0, 0.25))
+			if i < stars_now() and win_t > 0.45 + i * 0.3:
+				var grow = pop(0.45 + i * 0.3)
+				card.draw_set_transform(at, (1.0 - grow) * 2.0, Vector2(grow, grow))
+				card.draw_colored_polygon(star_points(r + 10), Color("fff3bf"))
+				card.draw_colored_polygon(star_points(r), Color("fcc419"))
+				card.draw_colored_polygon(star_points(r * 0.6), Color("ffd866"))
+		var band = pop(1.3)
+		if win_t > 1.3:
+			card.draw_set_transform(c, 0.0, Vector2(band, 1.0))
+			for side in [-1, 1]:
+				card.draw_colored_polygon(PackedVector2Array([Vector2(side * 230, -40), Vector2(side * 340, -40), Vector2(side * 305, 0), Vector2(side * 340, 40), Vector2(side * 230, 40)]), Color("c98a12"))
+			panel_box(Rect2(-280, -65, 560, 100), Color("e8a81c"), Color("ffe066"), 14)
+			words("LEVEL COMPLETED", 2, 46, Color.WHITE)
+			words("+%d coins" % earned, 80, 32, Color("ffe066"))
+		for i in 3:
+			if win_t <= 1.45 + i * 0.15:
+				continue
+			var grow = pop(1.45 + i * 0.15)
+			card.draw_set_transform(c + Vector2((i - 1) * 180, 160), 0.0, Vector2(grow, grow))
+			card.draw_circle(Vector2(0, 7), 75, Color(0, 0, 0, 0.25))
+			card.draw_circle(Vector2.ZERO, 75, Color("51cf66"))
+			card.draw_circle(Vector2.ZERO, 57, Color("c5f6fa"))
+			var gold = Color("e8a300")
+			if i == 0:
+				for k in 3:
+					card.draw_rect(Rect2(-30, -30 + k * 25, 60, 12), gold)
+			elif i == 1:
+				card.draw_arc(Vector2.ZERO, 27, 0.0, PI * 1.6, 32, gold, 12, true)
+				card.draw_colored_polygon(PackedVector2Array([Vector2(5, -45), Vector2(32, -25), Vector2(3, -9)]), gold)
+			else:
+				card.draw_colored_polygon(PackedVector2Array([Vector2(-22, -34), Vector2(36, 0), Vector2(-22, 34)]), gold)
+	card.draw_set_transform(Vector2.ZERO)
+	for bit in confetti:
+		card.draw_rect(Rect2(bit["pos"], Vector2(10, 14)), bit["col"])
+
+func ease_back(from):
+	var t = clampf((menu_t - from) / 0.5, 0.0, 1.0) - 1.0
+	return 1.0 + t * t * (2.7 * t + 1.7)
+
+func animate_home(delta):
+	var before = menu_t
+	menu_t += delta
+	var order = ["coins", "gift", "play", "btn_levels", "btn_shop", "btn_settings", "btn_help"]
+	for i in order.size():
+		var from = 0.1 + i * 0.09
+		# Buttons pop in one after another.
+		if before < from + 0.6:
+			home[order[i]].scale = Vector2.ONE * maxf(0.001, ease_back(from))
+	if menu_t > 1.0:
+		home["play"].scale = Vector2.ONE * (1.0 + sin(clock * 3.5) * 0.04)
+	# The gift shakes every few seconds while it can be claimed.
+	var wait = fposmod(clock, 3.0)
+	var ready_gift = last_gift != Time.get_date_string_from_system()
+	home["gift"].rotation = sin(wait * 30.0) * 0.09 * (1.0 - wait / 0.6) if ready_gift and wait < 0.6 else 0.0
+
+# Twinkling stars, fireflies and light on the water.
+func draw_magic(s):
+	var u = home_unit()
+	for i in 24:
+		var at = Vector2(fposmod(i * 173.0, s.x), fposmod(i * 89.0, s.y * 0.25))
+		var glow = maxf(0.0, sin(clock * 2.0 + i * 1.7))
+		draw_line(at - Vector2(9, 0) * u * glow, at + Vector2(9, 0) * u * glow, Color(1, 1, 0.85, glow), 2.0)
+		draw_line(at - Vector2(0, 9) * u * glow, at + Vector2(0, 9) * u * glow, Color(1, 1, 0.85, glow), 2.0)
+	for i in 18:
+		var x = fposmod(i * 211.0, s.x) + sin(clock * 0.7 + i) * 40.0
+		var y = s.y - fposmod(clock * (18.0 + i % 5 * 7) + i * 137.0, s.y * 0.65)
+		var light = 0.5 + 0.5 * sin(clock * 4.0 + i)
+		draw_circle(Vector2(x, y), 9 * u, Color(1.0, 0.85, 0.3, 0.15 * light))
+		draw_circle(Vector2(x, y), 3 * u, Color(1.0, 0.95, 0.6, 0.9 * light))
+	for i in 14:
+		var at = Vector2(s.x * 0.2 + fposmod(i * 97.0, s.x * 0.65), s.y * (0.56 + fposmod(i * 0.037, 0.16)))
+		var shine = maxf(0.0, sin(clock * 1.5 + i * 2.1))
+		draw_line(at, at + Vector2(28 * shine, 0) * u, Color(1, 1, 1, 0.55 * shine), 2.0)
