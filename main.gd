@@ -22,16 +22,21 @@ var levels_button
 var card
 var win_t = 0.0
 var cheer
-var home_bg = preload("res://bg.jpg")
-var logo = preload("res://logo.png")
-var tube_art = preload("res://tubes.png")
-var tagline = preload("res://tagline.png")
+var home_bg = preload("res://assets/home/bg.jpg")
+var logo = preload("res://assets/home/logo.png")
+var tube_art = preload("res://assets/home/tubes.png")
+var tagline = preload("res://assets/home/tagline.png")
 var home = {}
-var title_levels = preload("res://title_levels.png")
-var ribbon = preload("res://ribbon.png")
-var back_art = preload("res://btn_back.png")
+var font_bold = preload("res://fonts/Nunito-Bold.ttf")
+var font_main = preload("res://fonts/Nunito-ExtraBold.ttf")
+var font_black = preload("res://fonts/Nunito-Black.ttf")
+var arrow_left = preload("res://assets/levels/arrow_left.png")
+var arrow_right = preload("res://assets/levels/arrow_right.png")
+var title_levels = preload("res://assets/levels/title_banner.png")
+var ribbon = preload("res://assets/levels/ribbon.png")
+var back_art = preload("res://assets/levels/btn_back.png")
 var menu_t = 0.0
-var lake = preload("res://lake.jpg")
+var lake = preload("res://assets/game/lake.jpg")
 var tools = []
 var pause_button
 var undos_left = 3
@@ -99,10 +104,7 @@ func _ready():
 		vibrate_on = cfg.get_value("game", "vibrate", true)
 		last_gift = cfg.get_value("game", "gift", "")
 		total_moves = cfg.get_value("game", "moves", 0)
-	var font = SystemFont.new()
-	font.font_names = PackedStringArray(["sans-serif"])
-	font.font_weight = 800
-	ThemeDB.fallback_font = font
+	ThemeDB.fallback_font = font_main
 	title = Label.new()
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 44)
@@ -131,10 +133,10 @@ func _ready():
 	cheer = AudioStreamPlayer.new()
 	add_child(cheer)
 	for item in [["undo", undo], ["restart", restart], ["extra", ask_extra], ["hint", hint]]:
-		tools.append(picture_button(load("res://%s.png" % item[0]), item[1]))
-	pause_button = picture_button(load("res://pause.png"), open_screen.bind("menu"))
+		tools.append(picture_button(load("res://assets/game/%s.png" % item[0]), item[1]))
+	pause_button = picture_button(load("res://assets/game/pause.png"), open_screen.bind("menu"))
 	for item in [["coins", show_rewarded_ad.bind(ad_coins)], ["gift", claim_gift], ["play", play], ["btn_levels", open_levels], ["btn_shop", open_screen.bind("shop")], ["btn_settings", open_settings], ["btn_help", open_help]]:
-		home[item[0]] = picture_button(load("res://%s.png" % item[0]), item[1])
+		home[item[0]] = picture_button(load("res://assets/home/%s.png" % item[0]), item[1])
 	card = Node2D.new()
 	card.draw.connect(draw_card)
 	add_child(card)
@@ -498,7 +500,7 @@ func build_levels():
 		var art = "locked"
 		if n <= unlocked:
 			art = ("red_" if n % 10 == 0 else "green_") + str(stars.get(n, 0))
-		var tile = picture_button(load("res://tile_%s.png" % art), start_level.bind(n))
+		var tile = picture_button(load("res://assets/levels/tile_%s.png" % art), start_level.bind(n))
 		tile.disabled = n > unlocked
 		tile.size = Vector2(128, 122) * u
 		tile.pivot_offset = tile.size / 2
@@ -512,10 +514,12 @@ func build_levels():
 			tw.tween_callback(pulse.bind(tile))
 		shop_add(tile)
 	for step in [-1, 1]:
-		var arrow = make_button("", turn_page.bind(step), Color("364fc7"), Vector2(72, 66) * u)
+		var arrow = picture_button(arrow_left if step < 0 else arrow_right, turn_page.bind(step))
+		arrow.size = Vector2(66, 79) * u
+		arrow.pivot_offset = arrow.size / 2
+		arrow.position = at_level(360 + step * 185 - 33, 144)
 		arrow.disabled = page + step < 0 or page + step > 4
-		arrow.position = at_level(360 + step * 185 - 36, 150)
-		arrow.draw.connect(draw_arrow.bind(arrow, step))
+		arrow.modulate.a = 0.4 if arrow.disabled else 1.0
 		shop_add(arrow)
 	var close = picture_button(back_art, open_screen.bind("menu"))
 	close.size = Vector2(160, 113) * u
@@ -523,8 +527,9 @@ func build_levels():
 	close.position = at_level(24, 1140, 0.9)
 	shop_add(close)
 
-func text_at(item, text, centre, size, colour = Color.WHITE, edge = Color("26315e")):
-	var font = ThemeDB.fallback_font
+func text_at(item, text, centre, size, colour = Color.WHITE, edge = Color("26315e"), font = null):
+	if font == null:
+		font = font_main
 	var start = centre + Vector2(-200, size * 0.36)
 	item.draw_string_outline(font, start, text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, maxi(1, int(size / 5)), edge)
 	item.draw_string(font, start, text, HORIZONTAL_ALIGNMENT_CENTER, 400, size, colour)
@@ -540,14 +545,9 @@ func draw_tile(tile, n):
 	var mid = tile.size.x / 2
 	if n <= unlocked:
 		var edge = Color("7d0000") if n % 10 == 0 else Color("146b0a")
-		text_at(tile, str(n), Vector2(mid, 38 * u), int(50 * u), Color.WHITE, edge)
+		text_at(tile, str(n), Vector2(mid, 38 * u), int(44 * u), Color.WHITE, edge)
 	else:
-		text_at(tile, str(n), Vector2(mid, 22 * u), int(28 * u))
-
-func draw_arrow(b, step):
-	var c = b.size / 2
-	var u = home_unit()
-	b.draw_colored_polygon(PackedVector2Array([c + Vector2(20 * step, 0) * u, c + Vector2(-14 * step, -22) * u, c + Vector2(-14 * step, 22) * u]), Color("ffd43b"))
+		text_at(tile, str(n), Vector2(mid, 22 * u), int(20 * u), Color.WHITE, Color("26315e"), font_bold)
 
 func round_box(rect, fill, edge, radius):
 	var box = StyleBoxFlat.new()
@@ -560,11 +560,13 @@ func round_box(rect, fill, edge, radius):
 func draw_levels_screen():
 	var u = home_unit()
 	var bob = sin(clock * 1.6) * 4.0 * u
-	draw_texture_rect(title_levels, Rect2(at_level(140, 12, 0.1) + Vector2(0, bob), Vector2(440, 124) * u), false)
+	var banner = at_level(80, 6, 0.1) + Vector2(0, bob)
+	draw_texture_rect(title_levels, Rect2(banner, Vector2(560, 158) * u), false)
+	text_at(self, "Level Select", banner + Vector2(326, 81) * u, int(53 * u), Color.WHITE, Color("5a2508"), font_black)
 	round_box(Rect2(at_level(230, 153), Vector2(260, 60) * u), Color("2b2f8f"), Color("5c6bd6"), 30 * u)
-	text_at(self, "Chapter %d / 5" % (page + 1), at_level(360, 183), int(32 * u))
+	text_at(self, "Chapter %d / 5" % (page + 1), at_level(360, 183), int(30 * u))
 	draw_texture_rect(ribbon, Rect2(at_level(195, 221), Vector2(330, 67) * u), false)
-	text_at(self, CHAPTERS[page], at_level(360, 251), int(34 * u), Color("6b3410"), Color("ffe8b0"))
+	text_at(self, CHAPTERS[page], at_level(360, 251), int(28 * u), Color("6b3410"), Color("ffe8b0"))
 	round_box(Rect2(at_level(70, 297), Vector2(580, 708) * u), Color(0.25, 0.6, 1.0, 0.45), Color(0.8, 0.9, 1.0, 0.7), 30 * u)
 	round_box(Rect2(at_level(220, 1022), Vector2(280, 62) * u), Color("26318c"), Color("5c6bd6"), 31 * u)
 	for i in 5:
@@ -574,7 +576,7 @@ func draw_levels_screen():
 	var total = 0
 	for value in stars.values():
 		total += value
-	text_at(self, "Stars %d / %d" % [total, LAST * 3], at_level(360, 1112), int(28 * u))
+	text_at(self, "Stars %d / %d" % [total, LAST * 3], at_level(360, 1112), int(21 * u), Color.WHITE, Color("26315e"), font_bold)
 
 # Random deals are kept only if the solver can finish them.
 func new_level():
@@ -805,7 +807,7 @@ func move(a, b):
 		win_t = -0.4
 		layout()
 		if sound_on:
-			cheer.stream = preload("res://yay.wav")
+			cheer.stream = preload("res://audio/yay.wav")
 			cheer.play()
 
 func burst(at, count):
@@ -853,7 +855,7 @@ func beep(freq):
 func pour_sound(_seconds, fill):
 	if not sound_on:
 		return
-	water.stream = preload("res://pour.mp3")
+	water.stream = preload("res://audio/pour.mp3")
 	water.volume_db = 0.0
 	water.pitch_scale = 0.95 + fill * 0.15
 	water.play()
@@ -945,8 +947,8 @@ func draw_background(s, kind):
 		if menu_t > 0.7:
 			for i in 16:
 				var rise = fposmod(clock * (0.35 + (i % 4) * 0.08) + i * 0.27, 1.0)
-				var at = Vector2(115 + (i % 4) * 126 + sin(clock * 3.0 + i) * 16, 245 - rise * 170)
-				draw_circle(tube_box.position + at * (tube_box.size.x / 612.0), (3 + i % 3) * u, Color(1, 1, 1, 0.7 * (1.0 - rise)))
+				var at = Vector2(133 + (i % 4) * 131 + sin(clock * 3.0 + i) * 18, 260 - rise * 180)
+				draw_circle(tube_box.position + at * (tube_box.size.x / tube_art.get_width()), (3 + i % 3) * u, Color(1, 1, 1, 0.7 * (1.0 - rise)))
 		var tag_box = home_rect(tagline, 140, 1140, 440, 0.9)
 		tag_box.position.y += (1.0 - ease_back(0.55)) * 300.0 * u
 		draw_texture_rect(tagline, tag_box, false)
