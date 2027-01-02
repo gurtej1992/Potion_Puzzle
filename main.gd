@@ -64,6 +64,7 @@ var menu_button
 var sound_on = true
 var vibrate_on = true
 var last_gift = ""
+var last_ad = ""  # date the +50 coins ad was last used
 var total_moves = 0
 var moves = 0
 var popup
@@ -105,6 +106,7 @@ func _ready():
 		sound_on = cfg.get_value("game", "sound", true)
 		vibrate_on = cfg.get_value("game", "vibrate", true)
 		last_gift = cfg.get_value("game", "gift", "")
+		last_ad = cfg.get_value("game", "ad_day", "")
 		total_moves = cfg.get_value("game", "moves", 0)
 	ThemeDB.fallback_font = font_main
 	title = Label.new()
@@ -134,10 +136,10 @@ func _ready():
 	add_child(water)
 	cheer = AudioStreamPlayer.new()
 	add_child(cheer)
-	for item in [["undo", undo], ["restart", restart], ["extra", ask_extra], ["hint", hint]]:
+	for item in [["undo", undo], ["pause_btn", open_pause], ["extra", ask_extra], ["hint", hint]]:
 		tools.append(picture_button(load("res://assets/game/%s.png" % item[0]), item[1]))
 	pause_button = picture_button(back_art, open_screen.bind("menu"))
-	for item in [["coins", show_rewarded_ad.bind(ad_coins)], ["gift", claim_gift], ["play", play], ["btn_levels", open_levels], ["btn_shop", open_screen.bind("shop")], ["btn_settings", open_settings], ["btn_help", open_help]]:
+	for item in [["coins", coin_bar], ["gift", claim_gift], ["play", play], ["btn_levels", open_levels], ["btn_shop", open_screen.bind("shop")], ["btn_settings", open_settings], ["btn_help", open_help]]:
 		home[item[0]] = picture_button(load("res://assets/home/%s.png" % item[0]), item[1])
 	card = Node2D.new()
 	card.draw.connect(draw_card)
@@ -188,6 +190,84 @@ func home_rect(picture, x, y, width, shift = 0.0):
 	var extra = s.y - 1280.0 * u
 	var size = Vector2(width, width * picture.get_height() / picture.get_width()) * u
 	return Rect2(Vector2(s.x / 2 + (x - 360) * u, y * u + extra * shift), size)
+
+func coin_bar():
+	if busy or won:
+		return
+	if screen == "menu":
+		open_screen("shop")
+	else:
+		coin_ad()
+
+var pause_layer
+
+func close_pause():
+	if pause_layer:
+		pause_layer.queue_free()
+		pause_layer = null
+
+# Pause popup; "quit" shows the are-you-sure question instead.
+func open_pause(quit = false):
+	if busy or won or ad_playing:
+		return
+	close_pause()
+	var s = get_viewport_rect().size
+	pause_layer = ColorRect.new()
+	pause_layer.color = Color(0, 0.03, 0.12, 0.7)
+	pause_layer.size = s
+	pause_layer.z_index = 20
+	add_child(pause_layer)
+	var panel = art("quit_panel" if quit else "pause_panel")
+	var u = s.x * 0.82 / panel.get_width()
+	var origin = (s - panel.get_size() * u) / 2
+	var back_panel = TextureRect.new()
+	back_panel.texture = panel
+	back_panel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	back_panel.position = origin
+	back_panel.size = panel.get_size() * u
+	pause_layer.add_child(back_panel)
+	var k = u * panel.get_width() / 967.0  # mockup pixels to screen
+	var add = func(name, action, y):
+		var b = picture_button(art(name), action)
+		b.reparent(pause_layer)
+		b.position = origin + Vector2(161, y - 122) * k
+		b.size = Vector2(641, b.texture_normal.get_height() * 641.0 / b.texture_normal.get_width()) * k
+		b.pivot_offset = b.size / 2
+		return b
+	var label = func(text, rect, size):
+		var l = Label.new()
+		l.text = text
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.add_theme_font_override("font", font_black)
+		l.add_theme_font_size_override("font_size", int(size * k))
+		l.add_theme_color_override("font_color", Color.WHITE)
+		l.add_theme_color_override("font_outline_color", Color("5a2a08"))
+		l.add_theme_constant_override("outline_size", int(16 * k))
+		pause_layer.add_child(l)
+		l.position = rect.position
+		l.size = rect.size
+	if quit:
+		label.call("Are you sure\nyou want to quit?", Rect2(origin + Vector2(80, 270) * k, Vector2(807, 240) * k), 66)
+		var no = add.call("green", close_pause, 630)
+		var yes = add.call("red", quit_game, 850)
+		for item in [[no, "No, keep playing"], [yes, "Yes, quit"]]:
+			item[0].stretch_mode = TextureButton.STRETCH_SCALE
+			item[0].size = Vector2(641, 170) * k
+			label.call(item[1], Rect2(item[0].position, item[0].size), 58)
+	else:
+		add.call("pause_resume", close_pause, 370)
+		add.call("pause_again", pause_restart, 610)
+		add.call("pause_exit", open_pause.bind(true), 850)
+
+func pause_restart():
+	close_pause()
+	restart()
+
+func quit_game():
+	close_pause()
+	open_screen("menu")
 
 func home_place(name, x, y, width, shift = 0.0):
 	var b = home[name]
@@ -243,17 +323,19 @@ func layout():
 	title.visible = false
 	coin_label.visible = false
 	var u = s.x / 1024.0
+	var slot = s.x / 4.0
+	var k = slot * 0.95 / 268.0  # 268 = widest button art
 	for i in 4:
 		var tex = tools[i].texture_normal.get_size()
-		tools[i].size = tex * u
+		tools[i].size = tex * k
 		tools[i].pivot_offset = tools[i].size / 2
-		tools[i].position = Vector2([42, 282, 532, 791][i] * u, s.y - (1536 - 1318) * u)
+		tools[i].position = Vector2(slot * (i + 0.5) - tex.x * k / 2, s.y - (26 + [218, 214, 227, 223][i]) * k)  # line up the bottom edges
 		tools[i].visible = in_game and not won
 	tools[2].modulate = Color(0.5, 0.5, 0.5) if extra_used else Color.WHITE
 	pause_button.position = Vector2(42, 24) * u
 	pause_button.size = Vector2(160, 113) * u
 	pause_button.pivot_offset = pause_button.size / 2
-	pause_button.visible = in_game and not won
+	pause_button.visible = false
 	home_place("coins", 14, 30, 300)
 	home_place("gift", 456, 20, 250)
 	home_place("play", 130, 735, 460, 0.55)
@@ -263,6 +345,10 @@ func layout():
 	for b in home.values():
 		b.visible = screen == "menu"
 	build_shop()
+	home["coins"].visible = screen in ["menu", "shop"] or (in_game and not won)
+	if screen != "menu":
+		home["coins"].scale = Vector2.ONE
+		home["coins"].modulate = Color.WHITE
 	build_levels()
 
 func play():
@@ -284,7 +370,7 @@ func open_screen(name):
 
 func save_game():
 	var cfg = ConfigFile.new()
-	for item in [["level", unlocked], ["stars", stars], ["coins", coins], ["owned", owned], ["ads", ads], ["shape", shape], ["back", back], ["sound", sound_on], ["vibrate", vibrate_on], ["gift", last_gift], ["moves", total_moves]]:
+	for item in [["level", unlocked], ["stars", stars], ["coins", coins], ["owned", owned], ["ads", ads], ["shape", shape], ["back", back], ["sound", sound_on], ["vibrate", vibrate_on], ["gift", last_gift], ["ad_day", last_ad], ["moves", total_moves]]:
 		cfg.set_value("game", item[0], item[1])
 	cfg.save(SAVE)
 
@@ -439,12 +525,9 @@ func build_shop():
 		build_settings()
 	if screen != "shop":
 		return
-	art_button("coins", show_rewarded_ad.bind(ad_coins), 18, 16, 360, 110)
-	words_label(str(coins), 130, 22, 150, 92, 44)
-	var gift = art_button("gift", claim_gift, 600, 8, 310, 144)
-	if last_gift == Time.get_date_string_from_system():
-		gift.modulate = Color(0.65, 0.65, 0.65)
-	image("sign", 155, 135, 623, 200)
+	if last_gift != Time.get_date_string_from_system():
+		art_button("gift", claim_gift, 600, 8, 310, 144)
+	image("sign", 155, 158, 623, 200)
 	text_button("tab_green" if tab == 0 else "tab_purple", "Tubes", set_tab.bind(0), 155, 374, 314, 113)
 	text_button("tab_green" if tab == 1 else "tab_purple", "Backgrounds", set_tab.bind(1), 489, 374, 314, 113, 38)
 	var list = shop_items()
@@ -465,11 +548,11 @@ func build_shop():
 			use.disabled = used
 		else:
 			var buy = text_button("orange", "%d" % list[i][1], buy_item.bind(name, list[i][1]), 420, y + 25, 262, 108, 42, 0.0, 70)
-			buy.disabled = coins < list[i][1]
-			if buy.disabled:
+			if coins < list[i][1]:
 				buy.modulate = Color(0.75, 0.75, 0.75)
 			text_button("blue", "Ad %d/3" % ads.get(name, 0), show_rewarded_ad.bind(ad_unlock.bind(name)), 690, y + 25, 228, 108, 34, 0.0, 70)
-	art_button("watch", show_rewarded_ad.bind(ad_coins), 189, 1269, 573, 136, 0.7)
+	if last_ad != Time.get_date_string_from_system():
+		art_button("watch", coin_ad, 189, 1269, 573, 136, 0.7)
 	text_button("back", "Back", open_screen.bind("menu"), 295, 1443, 361, 121, 52, 0.9)
 
 func build_help():
@@ -531,7 +614,11 @@ func equip(name):
 	layout()
 
 func buy_item(name, price):
-	if coins < price or name in owned:
+	if name in owned:
+		return
+	if coins < price:
+		beep(220)
+		open_popup("NOT ENOUGH COINS", "You need %d more coins." % (price - coins), [])
 		return
 	coins -= price
 	owned.append(name)
@@ -547,7 +634,15 @@ func ad_unlock(name):
 		save_game()
 		layout()
 
+# The +50 coins ad works once a day.
+func coin_ad():
+	if last_ad == Time.get_date_string_from_system():
+		open_popup("COINS", "Come back tomorrow for another 50 coins.", [])
+		return
+	show_rewarded_ad(ad_coins)
+
 func ad_coins():
+	last_ad = Time.get_date_string_from_system()
 	coins += AD_COINS
 	save_game()
 	layout()
@@ -1239,28 +1334,31 @@ func pill(rect, fill):
 
 func draw_hud():
 	var s = get_viewport_rect().size
+	var bar = home["coins"]
+	if bar.visible:
+		write(str(coins), bar.position + Vector2(bar.size.x * 0.49, bar.size.y * 0.5), int(38 * home_unit()))
 	if screen == "menu":
 		var u = home_unit()
-		var bar = home["coins"]
-		write(str(coins), bar.position + Vector2(bar.size.x * 0.49, bar.size.y * 0.5), int(38 * u))
 		var button = home["play"]
-		var centre = button.position + Vector2(button.size.x / 2, button.size.y * 0.95)
+		var centre = button.position + Vector2(button.size.x / 2, button.size.y * 0.0 - 26 * u)
 		pill(Rect2(centre - Vector2(115, 25) * u, Vector2(230, 50) * u), Color("5f2da8"))
 		write("Level %d" % unlocked, centre, int(32 * u))
 	elif screen == "game":
 		var u = s.x / 1024.0
 		card.draw_set_transform(Vector2.ZERO, 0.0, Vector2(u, u))
-		pill(Rect2(308, 30, 408, 78), Color("8f1d2c" if level % 10 == 0 else "222a66"))
-		write("Level %d" % level, Vector2(512, 69), 50)
-		pill(Rect2(772, 40, 222, 58), Color("1b2154"))
-		card.draw_circle(Vector2(800, 69), 30, Color("fcc419"))
-		write("$", Vector2(800, 69), 36, Color("a86b00"))
-		write(str(coins), Vector2(906, 69), 36)
+		pill(Rect2(590, 30, 404, 78), Color("8f1d2c" if level % 10 == 0 else "222a66"))
+		write("Level %d" % level, Vector2(792, 69), 50)
 		if not won:
-			card.draw_set_transform(Vector2(0, s.y - 1536 * u), 0.0, Vector2(u, u))
-			for item in [[217, undos_left], [723, 0 if extra_used else 1], [962, hints_left]]:
-				card.draw_circle(Vector2(item[0], 1346), 25, Color("e03131"))
-				write(str(item[1]) if item[1] > 0 else ("-" if item[0] == 723 else "+"), Vector2(item[0], 1346), 30)
+			# The live count sits exactly over the badge printed on the button art.
+			card.draw_set_transform(Vector2.ZERO)
+			var badges = [[0, Vector2(209, 44), undos_left], [2, Vector2(224, 44), 0 if extra_used else 1], [3, Vector2(221, 42), hints_left]]
+			for item in badges:
+				var button = tools[item[0]]
+				var k = button.size.x / button.texture_normal.get_size().x
+				var centre = button.position + item[1] * k
+				var text = str(item[2]) if item[2] > 0 else ("-" if item[0] == 2 else "+")
+				card.draw_circle(centre, 41 * k, Color("e03131"))
+				write(text, centre, int(48 * k))
 		card.draw_set_transform(Vector2.ZERO)
 
 func draw_card():
@@ -1333,6 +1431,7 @@ func animate_home(delta):
 	# The gift shakes every few seconds while it can be claimed.
 	var wait = fposmod(clock, 3.0)
 	var ready_gift = last_gift != Time.get_date_string_from_system()
+	home["gift"].visible = screen == "menu" and last_gift != Time.get_date_string_from_system()
 	home["gift"].rotation = sin(wait * 30.0) * 0.09 * (1.0 - wait / 0.6) if ready_gift and wait < 0.6 else 0.0
 
 # Twinkling stars, fireflies and light on the water.
