@@ -36,7 +36,7 @@ var title_levels = preload("res://assets/levels/title_banner.png")
 var ribbon = preload("res://assets/levels/ribbon.png")
 var back_art = preload("res://assets/levels/btn_back.png")
 var menu_t = 0.0
-var lake = preload("res://assets/game/lake.jpg")
+var lake = preload("res://assets/home/bg.jpg")
 var tools = []
 var pause_button
 var undos_left = 3
@@ -79,6 +79,8 @@ var shake = 0.0
 var shake_tube = -1
 var lifts = {}
 var confetti = []
+var bubbles = []
+var bubble_wait = 0.0
 var clock = 0.0
 var nodes = 0
 var buttons = []
@@ -238,8 +240,8 @@ func layout():
 	for b in buttons + [menu_button, play_button, shop_button, daily_button, settings_button, help_button, levels_button]:
 		b.visible = false
 	var in_game = screen == "game"
-	title.visible = screen == "shop"
-	coin_label.visible = screen == "shop"
+	title.visible = false
+	coin_label.visible = false
 	var u = s.x / 1024.0
 	for i in 4:
 		var tex = tools[i].texture_normal.get_size()
@@ -277,6 +279,7 @@ func open_screen(name):
 	screen = name
 	selected = -1
 	confetti = []
+	bubbles = []
 	layout()
 
 func save_game():
@@ -346,7 +349,7 @@ func toggle(what):
 	open_settings()
 
 func open_help():
-	open_popup("HOW TO PLAY", "Tap a tube, then tap another to pour.\nPour only onto the same colour or into an empty tube.\nFill each tube with one colour to win.", [])
+	open_screen("help")
 
 func shop_items():
 	if tab == 0:
@@ -359,50 +362,126 @@ func shop_items():
 func shop_add(node):
 	shop_nodes.append(node)
 
+# Shop and help are laid out in the mockup's 949x1658 space, then scaled to fit.
+func mock(x, y, shift = 0.0):
+	var s = get_viewport_rect().size
+	var u = minf(s.x / 949.0, s.y / 1658.0)
+	return Vector2(s.x / 2 + (x - 474.5) * u, y * u + (s.y - 1658.0 * u) * shift)
+
+func mock_unit():
+	var s = get_viewport_rect().size
+	return minf(s.x / 949.0, s.y / 1658.0)
+
+func art(name):
+	return load("res://assets/shop/%s.png" % name)
+
+func put(node, x, y, w, h, shift = 0.0):
+	node.position = mock(x, y, shift)
+	node.size = Vector2(w, h) * mock_unit()
+	node.pivot_offset = node.size / 2
+	add_child(node)
+	shop_add(node)
+	return node
+
+func image(name, x, y, w, h, shift = 0.0):
+	var t = TextureRect.new()
+	t.texture = art(name)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return put(t, x, y, w, h, shift)
+
+func art_button(name, action, x, y, w, h, shift = 0.0):
+	var b = picture_button(art(name), action)
+	remove_child(b)
+	return put(b, x, y, w, h, shift)
+
+func words_label(text, x, y, w, h, size, shift = 0.0, colour = Color.WHITE):
+	var l = Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.add_theme_font_override("font", font_black)
+	l.add_theme_font_size_override("font_size", int(size * mock_unit()))
+	l.add_theme_color_override("font_color", colour)
+	l.add_theme_color_override("font_outline_color", Color("1d2a6b"))
+	l.add_theme_constant_override("outline_size", int(11 * mock_unit()))
+	return put(l, x, y, w, h, shift)
+
+func text_button(name, text, action, x, y, w, h, size = 44, shift = 0.0):
+	var b = art_button(name, action, x, y, w, h, shift)
+	var l = words_label(text, x, y, w, h - 8, size, shift)
+	l.reparent(b)
+	l.position = Vector2.ZERO
+	return b
+
 func build_shop():
 	for node in shop_nodes:
 		node.queue_free()
 	shop_nodes = []
 	shop_previews = []
+	if screen == "help":
+		build_help()
 	if screen != "shop":
 		return
-	var s = get_viewport_rect().size
-	var mid = s.x / 2
-	for i in 2:
-		var t = make_button(["Tubes", "Backgrounds"][i], set_tab.bind(i), Color("37b24d" if tab == i else "5f3dc4"), Vector2(210, 60))
-		t.position = Vector2(mid - 220 + i * 230, 130)
-		shop_add(t)
+	art_button("coins", show_rewarded_ad.bind(ad_coins), 18, 16, 367, 108)
+	words_label(str(coins), 130, 22, 150, 92, 44)
+	var gift = art_button("gift", claim_gift, 600, 8, 310, 144)
+	if last_gift == Time.get_date_string_from_system():
+		gift.modulate = Color(0.65, 0.65, 0.65)
+	image("sign", 155, 135, 623, 200)
+	var pill = Panel.new()
+	var box = StyleBoxFlat.new()
+	box.bg_color = Color("7a4212")
+	box.set_corner_radius_all(20)
+	pill.add_theme_stylebox_override("panel", box)
+	put(pill, 668, 326, 254, 54)
+	words_label("Coins: %d" % coins, 668, 326, 254, 54, 36, 0.0, Color("ffe45c"))
+	text_button("tab_green" if tab == 0 else "tab_purple", "Tubes", set_tab.bind(0), 155, 374, 314, 113)
+	text_button("tab_green" if tab == 1 else "tab_purple", "Backgrounds", set_tab.bind(1), 489, 374, 314, 113, 38)
 	var list = shop_items()
 	for i in list.size():
 		var name = list[i][0]
-		var y = 215.0 + i * 80
-		shop_previews.append([name, Vector2(mid - 290, y)])
-		var label = Label.new()
-		label.text = name
-		label.add_theme_font_size_override("font_size", 28)
-		label.position = Vector2(mid - 245, y + 14)
-		add_child(label)
-		shop_add(label)
-		if name in owned:
-			var used = name == shape or name == back
-			var use = make_button("Selected" if used else "Use", equip.bind(name), Color("37b24d"), Vector2(350, 64))
-			use.disabled = used
-			use.position = Vector2(mid - 40, y)
-			shop_add(use)
+		var y = 540.0 + i * 150
+		if tab == 0:
+			image("tube%d" % i, 52, y, 116, 138)
 		else:
-			var buy = make_button("%d coins" % list[i][1], buy_item.bind(name, list[i][1]), Color("f08c00"), Vector2(170, 64))
+			var swatch = ColorRect.new()
+			swatch.color = Color(BACKS[name][1])
+			put(swatch, 70, y + 20, 90, 100)
+		words_label(name, 185, y + 30, 245, 80, 40).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if name in owned:
+			var used = name == (shape if tab == 0 else back)
+			var use = text_button("grey" if used else "green", "Selected" if used else "Use", equip.bind(name), 439, y + 15, 449, 114)
+			use.disabled = used
+		else:
+			var buy = text_button("orange", "%d coins" % list[i][1], buy_item.bind(name, list[i][1]), 436, y + 18, 236, 108, 34)
 			buy.disabled = coins < list[i][1]
-			buy.position = Vector2(mid - 40, y)
-			shop_add(buy)
-			var ad = make_button("Ad %d/3" % ads.get(name, 0), show_rewarded_ad.bind(ad_unlock.bind(name)), Color("1c7ed6"), Vector2(170, 64))
-			ad.position = Vector2(mid + 140, y)
-			shop_add(ad)
-	var gift = make_button("Watch ad: +%d coins" % AD_COINS, show_rewarded_ad.bind(ad_coins), Color("1c7ed6"), Vector2(360, 64))
-	gift.position = Vector2(mid - 180, s.y - 180)
-	shop_add(gift)
-	var close = make_button("Back", open_screen.bind("menu"), Color("5f3dc4"))
-	close.position = Vector2(mid - 95, s.y - 95)
-	shop_add(close)
+			if buy.disabled:
+				buy.modulate = Color(0.7, 0.7, 0.7)
+			text_button("blue", "▶ Ad %d/3" % ads.get(name, 0), show_rewarded_ad.bind(ad_unlock.bind(name)), 685, y + 18, 220, 108, 34)
+	art_button("watch", show_rewarded_ad.bind(ad_coins), 189, 1269, 573, 136, 0.7)
+	text_button("back", "Back", open_screen.bind("menu"), 295, 1443, 361, 121, 52, 0.9)
+
+func build_help():
+	image("board", 155, 135, 623, 200)
+	words_label("Help", 155, 140, 623, 180, 110)
+	words_label("How to play", 174, 360, 600, 80, 54)
+	var steps = ["Tap a tube, then tap\nanother one to pour.", "Pour onto the same colour\nor into an empty tube.", "Fill each tube with\none colour to win."]
+	for i in 3:
+		var y = 480.0 + i * 235
+		var card_panel = Panel.new()
+		var box = StyleBoxFlat.new()
+		box.bg_color = Color("2b2f86e6")
+		box.set_corner_radius_all(int(36 * mock_unit()))
+		box.set_border_width_all(3)
+		box.border_color = Color("ffd43b")
+		card_panel.add_theme_stylebox_override("panel", box)
+		put(card_panel, 55, y, 839, 200)
+		words_label(str(i + 1), 75, y, 80, 200, 72, 0.0, Color("ffe45c"))
+		image("tube%d" % [0, 1, 3][i], 160, y + 28, 120, 142)
+		words_label(steps[i], 290, y, 590, 200, 39)
+	text_button("back", "Back", open_screen.bind("menu"), 295, 1443, 361, 121, 52, 0.9)
 
 func set_tab(i):
 	tab = i
@@ -667,6 +746,7 @@ func restart():
 	hint_to = -1
 	lifts = {}
 	confetti = []
+	bubbles = []
 	buttons[2].disabled = false
 	layout()
 
@@ -682,6 +762,7 @@ func undo():
 	if extra_used and last.size() < tubes.size():
 		last.append([])
 	tubes = last
+	bubbles = []
 	selected = -1
 	beep(330)
 
@@ -824,6 +905,7 @@ func _process(delta):
 		bit["pos"] += bit["vel"] * delta
 		bit["life"] -= delta
 	confetti = confetti.filter(func(bit): return bit["life"] > 0.0)
+	update_bubbles(delta)
 	if won and screen == "game":
 		var before = win_t
 		win_t += delta
@@ -862,6 +944,47 @@ func pour_sound(_seconds, fill):
 	var tw = create_tween()
 	tw.tween_interval(0.15)
 	tw.tween_property(water, "volume_db", -35.0, 0.4)
+
+# How many slots of liquid tube i shows right now, including a pour in progress.
+func liquid_height(i):
+	if busy and i == dst:
+		return tubes[i].size() + amount * clampf((fly - 0.3) / 0.4, 0.0, 1.0)
+	return float(tubes[i].size())
+
+func update_bubbles(delta):
+	var floor_y = CAP * SLOT + 8
+	# New bubbles appear only while the stream is hitting the liquid.
+	if busy and fly > 0.3 and fly < 0.7:
+		bubble_wait -= delta
+		while bubble_wait <= 0.0:
+			bubble_wait += 0.018
+			var surface = floor_y - liquid_height(dst) * SLOT
+			bubbles.append({"tube": dst, "x": randf_range(-1.0, 1.0), "y": minf(surface + randf_range(12, 70), floor_y - 6), "r": randf_range(2.5, 6.5), "speed": randf_range(45, 100), "phase": randf() * TAU, "pop": 0.0})
+	for b in bubbles:
+		var surface = floor_y - liquid_height(b["tube"]) * SLOT
+		if b["pop"] > 0.0 or b["y"] <= surface + b["r"]:
+			# Reached the top: stay on the surface and burst.
+			b["y"] = surface
+			b["pop"] += delta
+		else:
+			b["y"] -= b["speed"] * delta
+	bubbles = bubbles.filter(func(b): return b["pop"] < 0.18)
+
+func draw_bubbles(i, mouth):
+	draw_set_transform(mouth, 0.0, Vector2(squeeze, 1.0))
+	for b in bubbles:
+		if b["tube"] != i:
+			continue
+		var room = maxf(0.0, half_width(shape, b["y"]) - 6.0 - b["r"])
+		var at = Vector2(clampf(b["x"] * room + sin(clock * 9.0 + b["phase"]) * 3.0, -room, room), b["y"])
+		if b["pop"] > 0.0:
+			var k = b["pop"] / 0.18
+			draw_arc(at, b["r"] * (1.0 + k * 1.2), 0.0, TAU, 14, Color(1, 1, 1, 0.8 * (1.0 - k)), 1.5, true)
+		else:
+			draw_circle(at, b["r"], Color(1, 1, 1, 0.22))
+			draw_arc(at, b["r"], 0.0, TAU, 14, Color(1, 1, 1, 0.75), 1.5, true)
+			draw_circle(at + Vector2(-0.35, -0.35) * b["r"], b["r"] * 0.25, Color(1, 1, 1, 0.9))
+	draw_set_transform(Vector2.ZERO)
 
 # Half width of the glass at depth y, for each tube shape.
 func half_width(kind, y):
@@ -972,12 +1095,10 @@ func _draw():
 	draw_background(s, back)
 	if screen == "levels":
 		return
-	if screen == "shop":
-		for item in shop_previews:
-			if tab == 0:
-				draw_tube(item[1] + Vector2(0, -2), 0.0, [0, 1, 2], 3.0, false, item[0], 0.28)
-			else:
-				draw_rect(Rect2(item[1] + Vector2(-30, 0), Vector2(60, 64)), Color(BACKS[item[0]][1]))
+	if screen == "shop" or screen == "help":
+		var k = maxf(s.x / lake.get_width(), s.y / lake.get_height())
+		var size = lake.get_size() * k
+		draw_texture_rect(lake, Rect2((s - size) / 2, size), false)
 		return
 	if screen == "menu":
 		return
@@ -991,8 +1112,9 @@ func _draw():
 			colours = tubes[i].duplicate()
 			for n in amount:
 				colours.append(tubes[src].back())
-			height = tubes[i].size() + amount * clampf((fly - 0.3) / 0.4, 0.0, 1.0)
+			height = liquid_height(i)
 		draw_tube(mouth, 0.0, colours, height, i == selected or i == hint_to)
+		draw_bubbles(i, mouth)
 		if tubes[i].size() == CAP and run_length(tubes[i]) == CAP and not (busy and i == dst):
 			draw_circle(mouth + Vector2(0, -24 + sin(clock * 4.0 + i) * 4), 9, Color("ffe066"))
 	if busy:
