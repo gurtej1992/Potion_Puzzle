@@ -136,7 +136,7 @@ func _ready():
 	add_child(cheer)
 	for item in [["undo", undo], ["restart", restart], ["extra", ask_extra], ["hint", hint]]:
 		tools.append(picture_button(load("res://assets/game/%s.png" % item[0]), item[1]))
-	pause_button = picture_button(load("res://assets/game/pause.png"), open_screen.bind("menu"))
+	pause_button = picture_button(back_art, open_screen.bind("menu"))
 	for item in [["coins", show_rewarded_ad.bind(ad_coins)], ["gift", claim_gift], ["play", play], ["btn_levels", open_levels], ["btn_shop", open_screen.bind("shop")], ["btn_settings", open_settings], ["btn_help", open_help]]:
 		home[item[0]] = picture_button(load("res://assets/home/%s.png" % item[0]), item[1])
 	card = Node2D.new()
@@ -251,7 +251,7 @@ func layout():
 		tools[i].visible = in_game and not won
 	tools[2].modulate = Color(0.5, 0.5, 0.5) if extra_used else Color.WHITE
 	pause_button.position = Vector2(42, 24) * u
-	pause_button.size = pause_button.texture_normal.get_size() * u
+	pause_button.size = Vector2(160, 113) * u
 	pause_button.pivot_offset = pause_button.size / 2
 	pause_button.visible = in_game and not won
 	home_place("coins", 14, 30, 300)
@@ -337,8 +337,7 @@ func close_popup():
 		popup = null
 
 func open_settings():
-	var body = "Levels completed: %d of %d\nTotal moves: %d" % [stars.size(), LAST, total_moves]
-	open_popup("SETTINGS", body, [["Sound: " + ("On" if sound_on else "Off"), toggle.bind("sound")], ["Vibration: " + ("On" if vibrate_on else "Off"), toggle.bind("vibrate")]])
+	open_screen("settings")
 
 func toggle(what):
 	if what == "sound":
@@ -346,7 +345,7 @@ func toggle(what):
 	else:
 		vibrate_on = not vibrate_on
 	save_game()
-	open_settings()
+	layout()
 
 func open_help():
 	open_screen("help")
@@ -388,6 +387,7 @@ func image(name, x, y, w, h, shift = 0.0):
 	t.texture = art(name)
 	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	return put(t, x, y, w, h, shift)
 
 func art_button(name, action, x, y, w, h, shift = 0.0):
@@ -408,12 +408,25 @@ func words_label(text, x, y, w, h, size, shift = 0.0, colour = Color.WHITE):
 	l.add_theme_constant_override("outline_size", int(11 * mock_unit()))
 	return put(l, x, y, w, h, shift)
 
-func text_button(name, text, action, x, y, w, h, size = 44, shift = 0.0):
+func text_button(name, text, action, x, y, w, h, size = 44, shift = 0.0, inset = 0):
 	var b = art_button(name, action, x, y, w, h, shift)
 	var l = words_label(text, x, y, w, h - 8, size, shift)
 	l.reparent(b)
-	l.position = Vector2.ZERO
+	l.position = Vector2(inset * mock_unit(), 0)
+	l.size.x -= inset * mock_unit()
 	return b
+
+func row_card(y, used):
+	var panel = Panel.new()
+	var box = StyleBoxFlat.new()
+	box.bg_color = Color("fff6dcdd")
+	box.set_corner_radius_all(int(40 * mock_unit()))
+	box.set_border_width_all(int((9 if used else 3) * mock_unit()))
+	box.border_color = Color("ffb000") if used else Color("b9772f")
+	box.shadow_color = Color(0, 0, 0, 0.25)
+	box.shadow_size = int(8 * mock_unit())
+	panel.add_theme_stylebox_override("panel", box)
+	put(panel, 22, y, 905, 158)
 
 func build_shop():
 	for node in shop_nodes:
@@ -422,44 +435,40 @@ func build_shop():
 	shop_previews = []
 	if screen == "help":
 		build_help()
+	if screen == "settings":
+		build_settings()
 	if screen != "shop":
 		return
-	art_button("coins", show_rewarded_ad.bind(ad_coins), 18, 16, 367, 108)
+	art_button("coins", show_rewarded_ad.bind(ad_coins), 18, 16, 360, 110)
 	words_label(str(coins), 130, 22, 150, 92, 44)
 	var gift = art_button("gift", claim_gift, 600, 8, 310, 144)
 	if last_gift == Time.get_date_string_from_system():
 		gift.modulate = Color(0.65, 0.65, 0.65)
 	image("sign", 155, 135, 623, 200)
-	var pill = Panel.new()
-	var box = StyleBoxFlat.new()
-	box.bg_color = Color("7a4212")
-	box.set_corner_radius_all(20)
-	pill.add_theme_stylebox_override("panel", box)
-	put(pill, 668, 326, 254, 54)
-	words_label("Coins: %d" % coins, 668, 326, 254, 54, 36, 0.0, Color("ffe45c"))
 	text_button("tab_green" if tab == 0 else "tab_purple", "Tubes", set_tab.bind(0), 155, 374, 314, 113)
 	text_button("tab_green" if tab == 1 else "tab_purple", "Backgrounds", set_tab.bind(1), 489, 374, 314, 113, 38)
 	var list = shop_items()
 	for i in list.size():
 		var name = list[i][0]
-		var y = 540.0 + i * 150
+		var y = 522.0 + i * 172
+		var used = name == (shape if tab == 0 else back)
+		row_card(y, used)
 		if tab == 0:
-			image("tube%d" % i, 52, y, 116, 138)
+			image("tube%d" % i, 40, y + 9, 120, 138)
 		else:
 			var swatch = ColorRect.new()
 			swatch.color = Color(BACKS[name][1])
-			put(swatch, 70, y + 20, 90, 100)
-		words_label(name, 185, y + 30, 245, 80, 40).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			put(swatch, 55, y + 28, 90, 100)
+		words_label(name, 170, y + 38, 250, 80, 42).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if name in owned:
-			var used = name == (shape if tab == 0 else back)
-			var use = text_button("grey" if used else "green", "Selected" if used else "Use", equip.bind(name), 439, y + 15, 449, 114)
+			var use = text_button("grey" if used else "green", "Selected" if used else "Use", equip.bind(name), 427, y + 23, 481, 112)
 			use.disabled = used
 		else:
-			var buy = text_button("orange", "%d coins" % list[i][1], buy_item.bind(name, list[i][1]), 436, y + 18, 236, 108, 34)
+			var buy = text_button("orange", "%d" % list[i][1], buy_item.bind(name, list[i][1]), 420, y + 25, 262, 108, 42, 0.0, 70)
 			buy.disabled = coins < list[i][1]
 			if buy.disabled:
-				buy.modulate = Color(0.7, 0.7, 0.7)
-			text_button("blue", "▶ Ad %d/3" % ads.get(name, 0), show_rewarded_ad.bind(ad_unlock.bind(name)), 685, y + 18, 220, 108, 34)
+				buy.modulate = Color(0.75, 0.75, 0.75)
+			text_button("blue", "Ad %d/3" % ads.get(name, 0), show_rewarded_ad.bind(ad_unlock.bind(name)), 690, y + 25, 228, 108, 34, 0.0, 70)
 	art_button("watch", show_rewarded_ad.bind(ad_coins), 189, 1269, 573, 136, 0.7)
 	text_button("back", "Back", open_screen.bind("menu"), 295, 1443, 361, 121, 52, 0.9)
 
@@ -481,6 +490,32 @@ func build_help():
 		words_label(str(i + 1), 75, y, 80, 200, 72, 0.0, Color("ffe45c"))
 		image("tube%d" % [0, 1, 3][i], 160, y + 28, 120, 142)
 		words_label(steps[i], 290, y, 590, 200, 39)
+	text_button("back", "Back", open_screen.bind("menu"), 295, 1443, 361, 121, 52, 0.9)
+
+func settings_card(y, h):
+	var panel = Panel.new()
+	var box = StyleBoxFlat.new()
+	box.bg_color = Color("2b2f86e6")
+	box.set_corner_radius_all(int(36 * mock_unit()))
+	box.set_border_width_all(3)
+	box.border_color = Color("ffd43b")
+	panel.add_theme_stylebox_override("panel", box)
+	put(panel, 55, y, 839, h)
+
+func build_settings():
+	image("board", 155, 135, 623, 200)
+	words_label("Settings", 155, 140, 623, 180, 100)
+	var rows = [["Sound", "sound", sound_on], ["Vibration", "vibrate", vibrate_on]]
+	for i in rows.size():
+		var y = 440.0 + i * 210
+		var on = rows[i][2]
+		settings_card(y, 180)
+		words_label(rows[i][0], 100, y, 380, 180, 52).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		text_button("green" if on else "grey", "On" if on else "Off", toggle.bind(rows[i][1]), 540, y + 33, 310, 114, 48)
+	settings_card(880, 280)
+	words_label("Your progress", 55, 900, 839, 80, 48, 0.0, Color("ffe45c"))
+	words_label("Levels completed: %d of %d" % [stars.size(), LAST], 55, 990, 839, 60, 40)
+	words_label("Total moves: %d" % total_moves, 55, 1060, 839, 60, 40)
 	text_button("back", "Back", open_screen.bind("menu"), 295, 1443, 361, 121, 52, 0.9)
 
 func set_tab(i):
@@ -810,6 +845,21 @@ func next_level():
 	else:
 		start_level(level + 1)
 
+# Dark panel behind each row, so tubes stand out on any background.
+func draw_tube_shade():
+	var box = StyleBoxFlat.new()
+	box.bg_color = Color(0.03, 0.05, 0.16, 0.55)
+	box.set_corner_radius_all(36)
+	box.set_border_width_all(3)
+	box.border_color = Color(1, 1, 1, 0.25)
+	var rows = {}
+	for i in tubes.size():
+		var p = tube_pos(i)
+		var r = Rect2(p.x - 58 * squeeze, p.y - 30, 116 * squeeze, CAP * SLOT + 40)
+		rows[p.y] = rows[p.y].merge(r) if rows.has(p.y) else r
+	for r in rows.values():
+		draw_style_box(box, r.grow_individual(6, 0, 6, 0))
+
 func tube_pos(i):
 	var s = get_viewport_rect().size
 	var per_row = int(ceil(tubes.size() / 2.0))
@@ -1095,13 +1145,14 @@ func _draw():
 	draw_background(s, back)
 	if screen == "levels":
 		return
-	if screen == "shop" or screen == "help":
+	if screen in ["shop", "help", "settings"]:
 		var k = maxf(s.x / lake.get_width(), s.y / lake.get_height())
 		var size = lake.get_size() * k
 		draw_texture_rect(lake, Rect2((s - size) / 2, size), false)
 		return
 	if screen == "menu":
 		return
+	draw_tube_shade()
 	for i in tubes.size():
 		if busy and i == src:
 			continue
@@ -1199,12 +1250,8 @@ func draw_hud():
 	elif screen == "game":
 		var u = s.x / 1024.0
 		card.draw_set_transform(Vector2.ZERO, 0.0, Vector2(u, u))
-		pill(Rect2(308, 14, 408, 108), Color("8f1d2c" if level % 10 == 0 else "222a66"))
-		write("Level %d" % level, Vector2(512, 50), 50)
-		for i in 3:
-			card.draw_set_transform(Vector2(436 + i * 76, 110) * u, 0.0, Vector2(u, u))
-			card.draw_colored_polygon(star_points(30), Color("fcc419") if i < stars_now() else Color("555b80"))
-		card.draw_set_transform(Vector2.ZERO, 0.0, Vector2(u, u))
+		pill(Rect2(308, 30, 408, 78), Color("8f1d2c" if level % 10 == 0 else "222a66"))
+		write("Level %d" % level, Vector2(512, 69), 50)
 		pill(Rect2(772, 40, 222, 58), Color("1b2154"))
 		card.draw_circle(Vector2(800, 69), 30, Color("fcc419"))
 		write("$", Vector2(800, 69), 36, Color("a86b00"))

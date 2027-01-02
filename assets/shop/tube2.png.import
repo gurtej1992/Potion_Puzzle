@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://xh6ck11w7ysn"
-path="res://.godot/imported/lake.jpg-3e4b96aa081862cea1493e5b8ae97ba2.ctex"
+uid="uid://dsy2w2h40fk1n"
+path="res://.godot/imported/tube2.png-a8cdba29c3b9f4af40cd2a934f395c74.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/game/lake.jpg"
-dest_files=["res://.godot/imported/lake.jpg-3e4b96aa081862cea1493e5b8ae97ba2.ctex"]
+source_file="res://assets/shop/tube2.png"
+dest_files=["res://.godot/imported/tube2.png-a8cdba29c3b9f4af40cd2a934f395c74.ctex"]
 
 [params]
 
